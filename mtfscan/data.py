@@ -1,0 +1,219 @@
+"""Price data: Yahoo Finance (free) or your CSVs, turned into the 3 timeframes a profile needs.
+
+Timestamp convention (important for "no peeking into the future"):
+  swing    : Daily bars labelled by date, Weekly by Friday, Monthly by month-end.
+             Decisions are made for the NEXT day, so a bar is usable once its label < decision time.
+  intraday : every bar is labelled by its END time (a 10:15-10:30 candle is stamped 10:30),
+             so "bar label < decision time" means the candle had fully closed.
+"""
+import datetime as dt
+import time
+from pathlib import Path
+
+import pandas as pd
+
+COLS = ["Open", "High", "Low", "Close", "Volume"]
+AGG = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+SESSION_OPEN, SESSION_CLOSE = dt.time(9, 15), dt.time(15, 30)
+
+
+def normalize_ticker(t: str) -> str:
+    t = t.strip().upper()
+    if not t or t.startswith("^") or "." in t or "=" in t or t.endswith(("-USD", "-INR", "-EUR")):
+        return t                                   # index, already suffixed, crypto/FX
+    return t + ".NS"                               # NSE by default; use .BO for BSE
+
+
+def clean(df: pd.DataFrame) -> pd.DataFrame:
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    if "DLV_QTY" in df.columns:
+        df = df.rename(columns={"DLV_QTY": "Delivery"})
+    df = df.rename(columns=str.title)
+    if "Volume" not in df:
+        df["Volume"] = 0
+    df = df[COLS + (["Delivery"] if "Delivery" in df.columns else [])].copy()
+    df.index = pd.to_datetime(df.index)
+    if df.index.tz is not None:
+        df.index = df.index.tz_convert("Asia/Kolkata").tz_localize(None) if str(df.index.tz) != "UTC" \
+            else df.index.tz_localize(None)
+    df = df.sort_index()
+    df = df[~df.index.duplicated(keep="last")]
+    df = df.dropna(subset=["Open", "High", "Low", "Close"])
+    return df[(df["High"] >= df["Low"]) & (df["Close"] > 0)]
+
+
+def resample(df: pd.DataFrame, rule: str, **kw) -> pd.DataFrame:
+    agg = dict(AGG, **({"Delivery": "sum"} if "Delivery" in df.columns else {}))
+    return df.resample(rule, **kw).agg(agg).dropna(subset=["Open", "Close"])
+
+
+# --------------------------------------------------------------------------- swing
+def build_timeframes(daily: pd.DataFrame) -> dict:
+    """D = daily, W = weekly (Mon-Fri), M = monthly."""
+    return {"D": daily, "W": resample(daily, "W-FRI"), "M": resample(daily, "ME")}
+
+
+# --------------------------------------------------------------------------- intraday
+def _session(df):
+    t = df.index.time
+    return df[(t >= SESSION_OPEN) & (t < SESSION_CLOSE)]
+
+
+def _end_labels(df, minutes):
+    """start-labelled bars -> end-labelled, never past the 15:30 close."""
+    end = df.index + pd.Timedelta(minutes=minutes)
+    close = df.index.normalize() + pd.Timedelta(hours=15, minutes=30)
+    out = df.copy()
+    out.index = end.where(end <= close, close)
+    return out
+
+
+def _daily_end(df):
+    out = df.copy()
+    out.index = df.index.normalize() + pd.Timedelta(hours=15, minutes=30)
+    return out
+
+
+def intraday_from_15m(df15: pd.DataFrame) -> dict:
+    """Build 15m / 1h / 1d (all end-labelled) from start-labelled 15-minute bars."""
+    df15 = _session(df15)
+    h1 = resample(df15, "60min", offset="15min", label="left", closed="left")
+    h1 = h1[(h1.index.time >= SESSION_OPEN) & (h1.index.time < SESSION_CLOSE)]
+    d1 = resample(df15, "1D")
+    return {"15m": _end_labels(df15, 15), "1h": _end_labels(h1, 60), "1d": _daily_end(d1)}
+
+
+# --------------------------------------------------------------------------- download / cache
+def _yahoo(ticker, period, interval):
+    import yfinance as yf
+
+    # auto_adjust=False: prices stay as traded (split-adjusted only). Dividend-adjusted prices would put
+    # entry/SL levels a little away from the real price you'd place an order at.
+    df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=False)
+    if df is None or df.empty:
+        raise ValueError(f"No {interval} data for {ticker}")
+    return clean(df)
+
+
+def _cached(ticker, tag, max_age_s, loader, cache_dir="data_cache", refresh=False):
+    d = Path(cache_dir)
+    d.mkdir(exist_ok=True)
+    p = d / f"{ticker}.{tag}.csv"
+    if p.exists() and not refresh and time.time() - p.stat().st_mtime < max_age_s:
+        return load_csv(p)
+    df = loader()
+    df.rename_axis("Date").to_csv(p)
+    return df
+
+
+def fetch_daily(ticker: str, years: int = 10) -> pd.DataFrame:
+    return _yahoo(ticker, f"{years}y", "1d")
+
+
+def fetch_daily_cached(ticker, years=10, refresh=False):
+    from .live import market_state
+
+    today_left = (dt.datetime.combine(dt.date.today() + dt.timedelta(days=1), dt.time()) - dt.datetime.now()).total_seconds()
+    max_age = 24 * 3600 - today_left                 # valid until midnight
+    if market_state() == "OPEN":
+        max_age = 180                                # market open: refresh every 3 minutes for a live price
+    return _cached(ticker, "1d", max_age, lambda: fetch_daily(ticker, years), refresh=refresh)
+
+
+def fetch_intraday(ticker, refresh=False) -> dict:
+    """Yahoo limits: 15m = last 60 days, 1h = last 730 days. Cached for 5 minutes."""
+    m15 = _session(_cached(ticker, "15m", 300, lambda: _yahoo(ticker, "60d", "15m"), refresh=refresh))
+    h1 = _session(_cached(ticker, "60m", 300, lambda: _yahoo(ticker, "730d", "60m"), refresh=refresh))
+    d1 = _cached(ticker, "1d", 300, lambda: _yahoo(ticker, "5y", "1d"), refresh=refresh)
+    now = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+    out = {"15m": _end_labels(m15, 15), "1h": _end_labels(h1, 60), "1d": _daily_end(d1)}
+    return {k: v[v.index <= now] for k, v in out.items()}      # drop the candle still forming
+
+
+def load_csv(path) -> pd.DataFrame:
+    df = pd.read_csv(path)
+    date_col = next(c for c in df.columns if c.lower() in ("date", "datetime", "timestamp"))
+    return clean(df.set_index(date_col))
+
+
+def find_csv(csv_dir, ticker: str):
+    d = Path(csv_dir)
+    for name in (ticker, ticker.replace(".NS", "").replace(".BO", "")):
+        p = d / f"{name}.csv"
+        if p.exists():
+            return p
+    return None
+
+
+def load_profile_data(ticker: str, cfg, csv_dir=None, refresh=False) -> dict:
+    """Return {tf: DataFrame} for the profile's 3 timeframes."""
+    if csv_dir:
+        p = find_csv(csv_dir, ticker)
+        if not p:
+            raise FileNotFoundError(f"no CSV in {csv_dir}")
+        df = load_csv(p)
+        return intraday_from_15m(df) if cfg.intraday else build_timeframes(df)
+    if cfg.intraday:
+        return fetch_intraday(ticker, refresh)
+    return build_timeframes(fetch_daily_cached(ticker, cfg.years_of_data, refresh))
+
+
+def load_with_checks(ticker, cfg, source="auto", csv_dir=None, refresh=False):
+    """Load the profile's timeframes from the chosen source and cross-check daily closes
+    against NSE's own data. Returns (tfs, ok, notes, live). ok=False -> don't trade this stock today.
+    live = today's unfinished candle during market hours (swing), else None."""
+    from . import sources as S
+    from .live import split_live
+
+    notes, ok, live = [], True, None
+    if csv_dir:
+        return load_profile_data(ticker, cfg, csv_dir, refresh), True, ["offline CSV"], None
+    daily = None
+    if cfg.intraday:
+        if source == "dhan" and S.dhan_enabled():
+            m15, h1 = S.fetch_dhan_intraday(ticker, 15), S.fetch_dhan_intraday(ticker, 60)
+            daily = S.fetch_dhan_daily(ticker, 5)
+            tfs = {"15m": _end_labels(_session(m15), 15), "1h": _end_labels(_session(h1), 60), "1d": _daily_end(daily)}
+            now = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+            tfs = {k: v[v.index <= now] for k, v in tfs.items()}
+            notes.append("data: Dhan")
+        else:
+            tfs = fetch_intraday(ticker, refresh)
+            notes.append("data: Yahoo")
+        daily_for_check = tfs["1d"].copy()
+        daily_for_check.index = daily_for_check.index.normalize()
+    else:
+        try:
+            if source == "dhan" and S.dhan_enabled():
+                daily, src = S.fetch_dhan_daily(ticker, cfg.years_of_data), "Dhan"
+            elif source == "nse":
+                daily, src = S.fetch_nse_github(ticker), "NSE (GitHub)"
+            else:
+                daily, src = fetch_daily_cached(ticker, cfg.years_of_data, refresh), "Yahoo"
+        except Exception as e:
+            if source == "nse":
+                raise
+            notes.append(f"{source} fail ({e}) -> NSE (GitHub) data use kiya")
+            daily, src = S.fetch_nse_github(ticker), "NSE (GitHub)"
+        notes.append(f"data: {src}")
+        daily, live = split_live(daily)
+        if live:
+            notes.append(f"live price ₹{live['price']:,.2f} ({live['time']:%H:%M})")
+        tfs = build_timeframes(daily)
+        daily_for_check = daily
+
+    if not ticker.startswith("^") and "NSE" not in notes[-1]:
+        try:
+            ok_x, msg = S.cross_check(daily_for_check, S.fetch_nse_github(ticker))
+            ok &= ok_x
+            notes.append(msg)
+        except Exception as e:
+            notes.append(f"NSE cross-check nahi ho paya ({type(e).__name__})")
+
+    last = tfs[cfg.tfs[0]].index[-1]
+    age = (pd.Timestamp.now().normalize() - last.normalize()).days
+    if age > (5 if not cfg.intraday else 3):
+        ok = False
+        notes.append(f"data {age} din purana hai (last {last.date()}) — fresh data ke bina trade nahi")
+    return tfs, ok, notes, live
