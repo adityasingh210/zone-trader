@@ -1,0 +1,276 @@
+"""Zone Trader app.   Run:  streamlit run app.py   (browser mein khulega)
+
+Market ke time kholo -> "Scan karo" dabao -> app batayega:
+kaunsa stock, kitna paisa, abhi lena hai ya order lagana hai, SL, target, kab tak rakhna hai.
+"""
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+from mtfscan.chart import advanced_fig, equity_chart, weekly_fig
+from mtfscan.live import market_state, now_ist
+from mtfscan.pipeline import run
+from mtfscan.portfolio import simulate_portfolio
+
+st.set_page_config(page_title="Zone Trader", page_icon="📈", layout="wide")
+HERE = Path(__file__).parent
+SIG_ICON = {"BUY NOW": "🟢", "BUY LIMIT": "🟩", "SHORT NOW": "🟣", "SHORT LIMIT": "🟪", "WAIT FOR PRICE": "🟡",
+            "SELL / AVOID": "🔴", "AVOID (WEAK FUNDAMENTALS)": "🟥", "DATA CHECK KARO": "⚪", "NO TRADE": "⚫"}
+
+
+def hold_txt(h, cfg):
+    if not h:
+        return "aaj tak" if cfg.intraday else f"max {cfg.max_hold_bars} trading din"
+    if h["unit"] == "min":
+        return f"~{h['median']} min"
+    return f"~{h['median']} din"
+
+
+# ------------------------------------------------------------------ sidebar
+with st.sidebar:
+    st.header("⚙️ Settings")
+    capital = st.number_input("Kitna paisa (₹) available hai?", min_value=500, value=2000, step=500)
+    risk = st.slider("Ek trade mein max risk (% capital)", 0.5, 5.0, 1.0, 0.5,
+                     help="SL lagne par kitna loss chalega. 1% safe. Chhote capital par charges ki wajah se 3–5% chahiye ho sakta hai.")
+    style = st.radio("Style", ["10 mein ~6 jeet (High-win + AI)", "Max profit (10 mein ~3 jeet, bade winners)"],
+                     help="500 NSE stocks, unseen 2023–26 test: High-win ~63% trades profit, avg +0.18R. Max profit ~29%, avg +0.21R.")
+    mom_share = st.slider("Momentum (monthly) mein kitna % capital", 0, 100, 50, 10,
+                          help="Test (2018–26): momentum sabse zyada return deta hai lekin girawat bhi badi. 50/50 mix zyada smooth raha.") / 100
+    mode = st.radio("Mode", ["Swing / Delivery", "Intraday (asli data par LOSS — sirf dekhne ke liye)"])
+    wl_default = (HERE / "watchlist.txt").read_text() if (HERE / "watchlist.txt").exists() else "RELIANCE\nTCS"
+    with st.expander("Watchlist (stocks)"):
+        wl = st.text_area("Ek line mein ek stock", wl_default, height=220)
+    with st.expander("Advanced"):
+        source = st.selectbox("Data source", ["auto", "yahoo", "nse", "dhan"],
+                              help="auto = Yahoo + NSE official data cross-check")
+        use_fund = st.checkbox("Fundamentals check", True)
+        csv_dir = st.text_input("Offline CSV folder (khaali chhodo)", "")
+    go_btn = st.button("🔍 Scan karo", type="primary", use_container_width=True)
+
+# ------------------------------------------------------------------ header
+now, state = now_ist(), market_state()
+c1, c2 = st.columns([3, 1])
+c1.title("📈 Zone Trader")
+c2.metric("Market", {"OPEN": "🟢 OPEN", "PRE": "🟡 Abhi khulega", "CLOSED": "🔴 BAND"}[state])
+c2.caption(f"{now:%a %d %b, %H:%M} IST")
+
+if go_btn:
+    symbols = [s.split("#")[0].strip() for s in wl.splitlines() if s.split("#")[0].strip()]
+    bar = st.progress(0.0, "Shuru...")
+    logs = []
+    try:
+        res = run(tickers=symbols, capital=capital, risk=risk, style="highwin" if style.startswith("10") else "profit",
+                  mode="intraday" if mode.startswith("Intraday") else "swing", source=source,
+                  no_fundamentals=not use_fund, csv_dir=csv_dir or None, log=logs.append, mom_share=mom_share,
+                  progress=lambda f, t: bar.progress(min(1.0, f), t))
+        st.session_state["res"] = res
+    except Exception as e:
+        st.error(f"Scan nahi ho paya: {e}")
+    bar.empty()
+
+import os
+if os.environ.get("ZT_DEMO_CAP"):
+    capital = float(os.environ["ZT_DEMO_CAP"])
+if os.environ.get("ZT_DEMO_CSV") and "res" not in st.session_state:          # demo: auto-scan offline CSVs
+    st.session_state["res"] = run(tickers=[s for s in wl_default.splitlines() if s and not s.startswith("#")],
+                                  capital=capital, risk=float(os.environ.get("ZT_DEMO_RISK", risk)),
+                                  csv_dir=os.environ["ZT_DEMO_CSV"], no_fundamentals=True, log=lambda *_: None,
+                                  journal_dir="/tmp/zt_demo_journal", style="highwin", mom_share=0.5)
+res = st.session_state.get("res")
+if not res:
+    st.info("Left side mein apna capital daalo aur **Scan karo** dabao. Swing ke liye market band hone ke baad "
+            "(3:45 PM+) ya market ke time — dono chalega. Pehli baar data download mein 2–5 minute lagte hain.")
+    st.stop()
+
+cfg, pl, decs = res["cfg"], res["plan"], res["decisions"]
+mk = {m.ticker: m for m in res["markets"]}
+dk = {d["ticker"]: d for d in decs}
+st.caption(f"Data as of {decs[0]['asof']:%d %b %Y %H:%M} · Nifty trend: {res.get('market_trend', '-')} · "
+           f"{len(decs)} stocks scan hue · scan time {res['now']:%H:%M}")
+
+tabM, tabB, tab1, tab2, tab3, tab4, tab5 = st.tabs(["🚀 Momentum (monthly)", "📈 Breakout (aaj)", "✅ Zones plan",
+                                                    "🟡 Watchlist", "📊 Sab stocks", "📒 System ka record", "❓ Help"])
+
+with tabM:
+    mo = res.get("momentum")
+    rb = res.get("rebalance")
+    st.subheader(f"Momentum portfolio — ₹{res.get('total_capital', 0) * res.get('mom_share', 0):,.0f}")
+    st.caption("Har mahine ke aakhri dino mein ek baar: pichhle 12 mahine ke sabse strong 10 stocks (200-DMA ke upar) rakho. "
+               "Test: 2018–22 ~15%/saal, 2023–26 ~27%/saal — lekin beech mein 48–61% tak girawat aayi. SL nahi hota, mahine mein ek baar list badalti hai.")
+    if rb:
+        if rb["rebalance_now"]:
+            st.success(f"🔁 Rebalance ka time hai (mahina {rb['month_end']:%d %b} ko khatam). Neeche ki list ke hisaab se: "
+                       "jo stock list se bahar ho gaya use becho, naye wale kharido, jo dono mein hai use rehne do.")
+        else:
+            st.info(f"Agla rebalance: {rb['month_end']:%d %b} ke aas-paas ({rb['days_left']} trading din baaki). Tab tak kuch mat badlo.")
+    if mo is not None and len(mo):
+        show = mo.assign(Stock=mo["ticker"].str.replace(".NS", ""))[["rank", "Stock", "price", "momentum_pct", "above_200dma_pct", "shares", "amount"]]
+        show.columns = ["#", "Stock", "Price", "12-mahine return %", "200-DMA se upar %", "Shares", "₹"]
+        st.dataframe(show, hide_index=True, use_container_width=True)
+        if (mo["shares"] == 0).any():
+            st.warning("Kuch stocks ke liye 1 share bhi nahi aa raha — momentum ke liye ₹50,000+ capital sahi rehta hai.")
+    else:
+        st.write("Momentum band hai (slider 0%) ya koi stock 200-DMA ke upar nahi.")
+
+with tabB:
+    bo = res.get("breakouts")
+    st.subheader("Aaj ke 52-week high breakouts")
+    st.caption("Kal market khulte hi kharido · SL = neeche likha price · Exit: jis din CLOSE 20-EMA ke neeche ho, agle din bech do. "
+               "Test: ~34% trades jeet-te hain lekin winners bade (+0.09 se +0.17R per trade average). Hold ~1–2 mahine.")
+    if bo is not None and len(bo):
+        b2 = bo.assign(Stock=bo["ticker"].str.replace(".NS", ""))[["Stock", "close", "stop_loss", "ema20", "volume_x", "shares", "amount"]]
+        b2.columns = ["Stock", "Aaj close", "Stop-loss", "EMA20 (exit line)", "Volume x avg", "Shares", "₹"]
+        st.dataframe(b2, hide_index=True, use_container_width=True)
+    else:
+        st.write("Aaj koi breakout nahi.")
+
+# ------------------------------------------------------------------ 1. action plan
+with tab1:
+    st.subheader(f"Aaj ka plan — ₹{pl['capital']:,.0f}")
+    shown = pl["positions"]
+    if not shown and pl.get("alternative"):
+        st.warning(" ".join(pl["notes"]))
+        st.markdown("#### Zyada risk wala option (sochke lena)")
+        shown = pl["alternative"]
+    elif not shown:
+        st.success("Aaj koi trade nahi. **Paisa cash mein rakho** — ye bhi ek decision hai.")
+        for n in pl["notes"]:
+            st.caption(n)
+    for x in shown:
+        d, m = dk[x["ticker"]], mk[x["ticker"]]
+        with st.container(border=True):
+            st.markdown(f"### {SIG_ICON.get(x['signal'], '')} {x['ticker'].replace('.NS', '')} — {x['signal']}")
+            a, b, c, e, f = st.columns(5)
+            a.metric("Kitna lagana", f"₹{x['amount']:,}", f"{x['pct']:g}% · {x['shares']} shares", delta_color="off")
+            b.metric("Entry", f"₹{x['entry']:,.2f}", f"live ₹{x['live_price']:,.2f}" if x.get("live_price") else None, delta_color="off")
+            c.metric("Stop-loss", f"₹{x['stop_loss']:,.2f}", f"-₹{x['max_loss']:,} max", delta_color="inverse")
+            e.metric("Target", f"₹{x['target']:,.2f}", f"+₹{x['max_profit']:,}")
+            f.metric("Kitna time", hold_txt(x["hold"], cfg))
+            st.markdown("**Ye karo:**")
+            st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(x["steps"], 1)))
+            with st.expander("🤔 Kyun? (reasons)"):
+                if x["probability"]:
+                    st.write(f"Pichhle aise trades mein ~**{x['probability']:.0%}** profit mein band hue · "
+                             f"Reward:Risk **{x['rr']}** · average expected **₹{x['expected_rs']:+,.0f}** (charges ke baad, lambe time ka average)")
+                st.write(x["explain"])
+                if x.get("fund"):
+                    st.write(f"Fundamentals: **{x['fund'].summary()}**" + (f" — {'; '.join(x['fund'].flags)}" if x["fund"].flags else ""))
+                for t, pts in x["reasons"]:
+                    st.write(f"{'✅' if pts > 0 else '❌' if pts < 0 else '➖'} {t} ({pts:+g})")
+                st.caption(" · ".join(d.get("data_notes") or []))
+            with st.expander("📈 Chart dekho"):
+                st.plotly_chart(advanced_fig(m, d, x), use_container_width=True, key=f"plan_adv_{x['ticker']}")
+                st.plotly_chart(weekly_fig(m, d), use_container_width=True, key=f"plan_wk_{x['ticker']}")
+    if pl["positions"]:
+        st.info(f"💵 Cash rakho: ₹{pl['cash']:,} ({pl['cash_pct']:g}%)")
+        for n in pl["notes"]:
+            st.caption(n)
+
+# ------------------------------------------------------------------ 2. watchlist
+with tab2:
+    st.subheader("In par nazar rakho (setup achha hai, price abhi door)")
+    w = [d for d in decs if d["signal"] in ("WAIT FOR PRICE", "BUY LIMIT") and d["plan"]]
+    if w:
+        df = pd.DataFrame([{"Stock": d["ticker"].replace(".NS", ""), "Abhi price": round(d["price"], 2),
+                            "Entry (alert yahan)": d["plan"]["entry"], "Door (%)": d["plan"]["dist_pct"],
+                            "SL": d["plan"]["stop_loss"], "Target": d["plan"]["target"], "R:R": d["plan"]["rr"],
+                            "Fundamentals": d["fund"].grade if d.get("fund") else "-"} for d in w]).sort_values("Door (%)")
+        st.dataframe(df, use_container_width=True, hide_index=True)
+        st.caption("Broker app mein 'Entry' price par price-alert laga do. Alert aaye to app dobara scan karo.")
+    else:
+        st.write("Abhi koi nahi.")
+
+# ------------------------------------------------------------------ 3. all stocks
+with tab3:
+    order = {k: i for i, k in enumerate(SIG_ICON)}
+    rows = sorted(decs, key=lambda d: order.get(d["signal"], 99))
+    df = pd.DataFrame([{"": SIG_ICON.get(d["signal"], ""), "Stock": d["ticker"].replace(".NS", ""), "Signal": d["signal"],
+                        "Price": round(d["price"], 2), "Entry": d["plan"]["entry"] if d["plan"] else None,
+                        "SL": d["plan"]["stop_loss"] if d["plan"] else None, "Target": d["plan"]["target"] if d["plan"] else None,
+                        f"{cfg.tf_names[cfg.tfs[2]]}": d["trends"][cfg.tfs[2]], f"{cfg.tf_names[cfg.tfs[1]]}": d["trends"][cfg.tfs[1]],
+                        "Fundamentals": d["fund"].grade if d.get("fund") else "-"} for d in rows])
+    st.dataframe(df, use_container_width=True, hide_index=True, height=360)
+    pick = st.selectbox("Chart dekhne ke liye stock chuno", [d["ticker"] for d in rows])
+    if pick:
+        d, m = dk[pick], mk[pick]
+        st.write(f"**{d['signal']}** — {d['explain']}")
+        st.plotly_chart(advanced_fig(m, d), use_container_width=True, key=f"all_adv_{pick}")
+        st.plotly_chart(weekly_fig(m, d), use_container_width=True, key=f"all_wk_{pick}")
+        if d.get("fund"):
+            with st.expander("Fundamentals checklist"):
+                st.dataframe(pd.DataFrame([{"": {"PASS": "✅", "FAIL": "❌", "NA": "➖"}[c.status], "Check": c.name,
+                                            "Value": c.value, "Rule": c.rule, "Matlab": c.why} for c in d["fund"].checks]),
+                             hide_index=True, use_container_width=True)
+
+# ------------------------------------------------------------------ 4. record
+with tab4:
+    st.subheader("Backtest — in rules ne pichhle saalon mein kya kiya")
+    for side, s in res["stats"].items():
+        a, b, c, e = st.columns(4)
+        a.metric(f"{side} trades", s["trades"])
+        b.metric("Win rate", f"{s['win_rate']}%")
+        c.metric("Avg per trade", f"{s['avg_r']:+.2f} R")
+        e.metric("Worst drawdown", f"{s['max_drawdown_r']} R")
+        st.caption("Ye saare backtest trades ek line mein jodne ka hisaab hai (R mein). Aapke ₹ ka asli simulation neeche hai.")
+    t = res["trades"]
+    if not t.empty:
+        tmp = HERE / "_equity.html"
+        equity_chart(t, tmp)
+        st.components.v1.html(tmp.read_text(), height=520)
+    mt = res["model"].metrics if res.get("model") else {}
+    if mt.get("gate_years"):
+        st.subheader("AI filter ka saal-dar-saal test (har saal sirf pichhle saalon se seekh ke)")
+        gy = pd.DataFrame(mt["gate_years"]).rename(columns={"year": "Saal", "rules_n": "Rules trades", "rules_win": "Rules jeet %",
+                                                             "rules_r": "Rules avg R", "ai_n": "AI trades", "ai_win": "AI jeet %", "ai_r": "AI avg R"})
+        st.dataframe(gy, hide_index=True, use_container_width=True)
+        st.caption(f"AI ne {mt['gate_beats_years']} / {mt['gate_n_years']} saal mein rules ko hara diya. "
+                   f"AI-picked trades: jeet {mt.get('gate_win')}%, avg {mt.get('gate_avg_r')} R.")
+
+    st.subheader("Aapke paise par simulation (pichhle 3 saal, charges sahit)")
+    if not t.empty:
+        k = cfg.max_positions if capital >= 10000 else 1
+        start = (pd.to_datetime(t["date"]).max() - pd.DateOffset(years=3)).strftime("%Y-%m-%d")
+        sim = simulate_portfolio(t, capital, risk, k, cfg.cost_pct, cfg.dp_charge, 2 if cfg.partial_r else 1, start=start)
+        if sim["trades"]:
+            a, b, c, e, f = st.columns(5)
+            a.metric("₹ shuru → ab", f"₹{capital:,.0f} → ₹{sim['final']:,.0f}", f"{sim['cagr_pct']:+.1f}%/saal")
+            b.metric("Trades / jeet", f"{sim['trades']} / {sim['win_rate']}%")
+            c.metric("Profit wale mahine", f"{sim['green_months_pct']}%")
+            e.metric("Sabse bura mahina", f"₹{sim['worst_month']:,.0f}")
+            f.metric("Sabse badi girawat", f"{sim['max_drawdown_pct']}%")
+            mo = sim["monthly"].copy(); mo.index = mo.index.astype(str)
+            st.bar_chart(mo, height=220)
+            st.caption(f"{k} stock(s) ek saath, risk {risk:g}%/trade. Sirf ek possible raasta — trades kaunse milte, us par result kaafi badal sakta hai.")
+        else:
+            st.write("Is capital/risk par koi trade possible nahi tha (charges ya share price ki wajah se).")
+
+    st.subheader("Live track record (system ke pichhle signals ka asli result)")
+    j = res["journal"]
+    if len(j):
+        done = j[j["status"].isin(["WIN", "LOSS", "TIME-EXIT"])]
+        a, b, c = st.columns(3)
+        a.metric("Signals", len(j))
+        b.metric("Poore hue", len(done))
+        c.metric("Avg result", f"{pd.to_numeric(done['r']).mean():+.2f} R" if len(done) else "-")
+        st.dataframe(j.sort_values("signal_time", ascending=False).head(50), use_container_width=True, hide_index=True)
+    else:
+        st.write("Abhi koi record nahi — har scan ke signals yahan jud-te jayenge.")
+
+# ------------------------------------------------------------------ 5. help
+with tab5:
+    st.markdown("""
+**Roz ka tareeka (swing):**
+1. Market ke time ya 3:45 PM ke baad app kholo → **Scan karo**.
+2. *Aaj kya karna hai* tab mein jo steps likhe hain wahi karo — order type, price, SL, target.
+3. Order fill hote hi **OCO GTT** (SL + target dono) lagao. Phir roz dekhne ki zaroorat nahi.
+4. *Watchlist* ke stocks par broker app mein price alert lagao.
+
+**Shabd:** *Entry* = jis price par kharidna · *SL* = jahan galat saabit hue, bech do · *Target* = jahan profit book ·
+*R* = ek trade ka risk (Entry − SL) · *GTT/Forever order* = kai din tak valid order · *OCO* = SL aur target dono, ek lage to doosra cancel.
+
+**Charts:** green/red dabbe = demand/supply zones (gehra rang = bada timeframe) · neeli/narangi/baingani lines = EMA 20/50/200 ·
+RSI 70 ke upar = bahut chadha, 30 ke neeche = bahut gira · Delivery % = kitne shares asli mein ghar le jaaye gaye.
+
+⚠️ Probability hai, guarantee nahi. Har trade mein SL. Financial advice nahi.
+""")

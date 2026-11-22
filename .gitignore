@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+output/
+data_cache/
+journal/
+tuned_params.json
+_equity.html
+.env
+*.log

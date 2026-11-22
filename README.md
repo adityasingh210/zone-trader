@@ -1,0 +1,365 @@
+# Zone Trader v8 — kaunsa method sach mein kaam karta hai (asli data, imaandar test)
+
+## v8 ka nateeja (sabse zaroori)
+Sab tests: asli NSE data, charges sahit, **point-in-time universe** (har din usi waqt ke top-500 liquid stocks — aaj ke
+winners chun ke test karne wali galti hata di), 2023–26 data chhupa ke final test.
+
+| Method | Jeet % | Avg/trade ya saal | Faisla |
+|---|---|---|---|
+| **Momentum (monthly, top 10, 12-mahine)** | ~55–58% mahine profit | **~15%/saal (2018–22), ~27%/saal (2023–26)** | ✅ sabse zyada return — lekin girawat 48–61% tak |
+| **52-week high breakout** | ~34% | +0.09 to +0.17R | ✅ consistent |
+| Zones high-win (GTF-style demand/supply) | **~60%** | +0.02 to +0.15R | ✅ kamzor lekin positive |
+| RSI-2 dip buying | ~60% | ~0 (charges kha jaate) | ❌ |
+| EMA pullback | ~39% | ~0 to +0.1R | ❌ kamzor |
+| **Intraday zones (asli minute data 2017–20)** | 31–33% | **−0.01 to −0.19R (loss)** | ❌ |
+| **Intraday opening-range breakout** | 38–49% | **−0.14 to 0 (loss)** | ❌ |
+
+**10 mein 8 jeet + profit:** kisi bhi tested method mein nahi mila. 80%+ jeet sirf tab aati hai jab target bahut paas
+aur SL bahut door ho — tab ek loss kai jeet kha jata hai aur charges ke baad kamai zero/negative. Jo 80–90% accuracy
+bechte hain, unka asli hisaab aisa hi hota hai.
+
+### ₹ mein: 50% momentum + 50% breakout/zones (charges sahit)
+| Capital | Period | Avg mahina | Median mahina | Profit wale mahine | Sabse bura mahina | Sabse badi girawat |
+|---|---|---|---|---|---|---|
+| ₹1 lakh | 2018–22 | ₹950 | ₹1,070 | 58% | −₹20,300 | −41% |
+| ₹1 lakh | 2023–26 | ₹1,930 | ₹1,200 | 54% | −₹15,500 | −35% |
+| ₹3 lakh | 2018–22 | ₹4,250 | ₹4,290 | 63% | −₹67,000 | −34% |
+| ₹3 lakh | 2023–26 | ₹5,550 | ₹2,950 | 57% | −₹60,300 | −38% |
+| ₹6 lakh | 2023–26 | ₹11,360 | ₹8,340 | 59% | −₹1,22,000 | −39% |
+
+**Har mahine fix paisa nahi aata** — ~40% mahine loss mein hote hain, aur kabhi ek mahine mein 15–20% tak gir sakta hai.
+₹2–5k/mahina *average* ke liye ~₹2–4 lakh capital, aur 35–40% girawat sehne ki taiyaari chahiye.
+
+
+
+## v7: kya mila (500 most-liquid NSE stocks, 2013–2026, ~36,000 backtest trades)
+Rules 2013–2022 par banaye; **2023–2026 ka data chhupa ke rakha aur final test ek hi baar kiya.**
+
+| Style | 2023–26 (unseen) jeet | Avg per trade | Kaise |
+|---|---|---|---|
+| **High-win + AI (default)** | **63%** (10 mein ~6) | +0.18R | Aadha 0.75R par book, baaki 2R tak, SL ≥2 ATR; AI apne "behtar aadhe" setups hi leta hai |
+| High-win, bina AI | 61% | +0.11R | |
+| Max profit | 29% (10 mein ~3) | +0.21R | Bade winners (4R tak) |
+
+AI (gradient boosting) har saal sirf pichhle saalon se seekh ke test hua: **7 mein se 6 saal rules se behtar**, aur unseen 2023–26 mein bhi.
+(105 stocks par AI fail tha — data kam tha. 500 stocks par kaam ka nikla.)
+
+### ₹ mein asli simulation (charges sahit, ek saath limited stocks, 2023–26)
+| Capital | Mode | Result |
+|---|---|---|
+| ₹2,000 | koi bhi | **Loss** — DP charge (₹14.75/sell) profit kha jata hai |
+| ₹10,000 – ₹25,000 | High-win + AI | ~0 se +1.5%/saal — charges ke baad lagbhag kuch nahi |
+| ₹1,00,000 (5 stocks, 1% risk) | High-win + AI | **~8–10%/saal**, 60% mahine profit, sabse bura girawat −15% |
+| ₹1,00,000 | Max profit | ~11%/saal, lekin girawat −43% |
+
+Kaunse trades milte hain is par kismat ka bada role hai: same rules, alag order mein trades lene par ₹1 lakh 3.9 saal mein ₹1.24–1.71 lakh tak gaya.
+**Imaandar nichod:** system mein asli edge hai aur 10 mein ~6 trades profit dete hain, lekin chhote capital par kharche nahi nikalte.
+₹1 lakh par bhi ye lagbhag ek achhe index fund jitna hai, zyada mehnat aur risk ke saath. Survivorship bias (aaj ke liquid stocks) ki wajah se asli result thoda kam ho sakta hai.
+
+
+
+## App chalana (roz ka kaam)
+1. Ek baar: `pip install -r requirements.txt`
+2. Roz: **`run_app.bat` par double-click** (Windows) ya `streamlit run app.py` → browser mein app khulega.
+3. Left side: apna capital, risk %, style → **Scan karo**.
+4. **"Aaj kya karna hai"** tab: har stock ke liye — kitna ₹ / kitne shares, entry, SL, target, kitne din, aur step-by-step
+   order instructions (abhi LIMIT BUY ya GTT order, kis price par, kab tak valid, fill ke baad OCO SL+target, time-exit ki date).
+   "Kyun?" aur "Chart dekho" click karne par hi khulte hain.
+5. Tabs: Watchlist (alert lagane wale stocks) · Sab stocks (advanced chart: zones, EMA 20/50/200, Volume, RSI, Delivery %,
+   Weekly chart, fundamentals checklist) · System ka record (backtest + live journal) · Help.
+
+Market ke time khologe to app **live price** use karta hai (aaj ki adhuri candle analysis mein nahi jaati — sirf "abhi zone mein hai ya nahi"
+check ke liye), aur agar price SL ke neeche chala gaya ho to us setup ko hata deta hai.
+
+## v6 mein naye rules ka test (asli data)
+| Idea | Asli data par result | Faisla |
+|---|---|---|
+| 1R/1.5R/2R par SL entry par shift | Win rate kam hua, avg profit bhi kam (dono periods mein) | ❌ default mein nahi |
+| 1.5R par aadha profit book | Win rate 31%→44%, avg kam | v7 mein behtar version: 0.75R par aadha + AI (upar dekho) |
+| Delivery % filter | 2020 se pehle data nahi, baad mein consistent pattern nahi | ❌ sirf chart mein dikhta hai |
+| Target 5R tak | Thoda behtar, lekin overfit ka risk | ❌ 4R hi rakha |
+
+Seekh: "accuracy" (win %) aur "kamai" alag cheezein hain. Win % badhana aasaan hai (target paas rakho), kamai badhana mushkil.
+
+## Paid cheezein — kya lena chahiye? (imaandar list)
+| Cheez | Cost | Asar |
+|---|---|---|
+| **Zyada capital** (₹10,000+) | — | **Sabse bada asar** (tested): ₹2k ek stock ≈ +₹10/trade; ₹10k do stocks ≈ +0.19R (~₹50/trade); ₹25k ≈ +0.23R |
+| Angel One SmartAPI | **free** | Live/intraday data reliable; swing accuracy same; intraday mode ka asli test possible |
+| Dhan / Fyers Data API | ~₹499/mahina | Swing mein accuracy par ~0 asar (daily data wahi hai). ₹1 lakh se kam capital par mat lo |
+| TrueData / GDFL jaise paid intraday feeds | monthly fees | Sirf intraday ke liye; abhi test nahi kiya |
+| Survivorship-free data (delisted stocks) | paid | Profit nahi badhata — test ko zyada imaandar banata hai |
+| TradingView / Screener premium | paid | Aapke dekhne ke liye; system ko zaroori nahi |
+
+Koi bhi paid data "accuracy X% badha dega" — ye maine test nahi kiya, isliye promise nahi. Swing mein edge rules + discipline +
+charges se bachne se aata hai, data ke paise se nahi.
+
+
+
+## Asli data ka result (105 NSE stocks, 2013–2026) — pehle ye padho
+System ko 105 bade NSE stocks ke 13 saal ke asli daily data (NSE ki official reports se) par test kiya:
+- 2013–2022 par rules sudhaare, aur 2023–2026 ka data **chhupa ke rakha**. Final test usi par sirf ek baar kiya.
+
+| | Purane rules (v4) | Naye rules (v5) |
+|---|---|---|
+| 2013–2022 avg per trade | +0.12R | **+0.26R** |
+| 2023–2026 (unseen) avg per trade | +0.13R (2026 negative) | **+0.20R (har saal positive)** |
+| Unseen period worst drawdown | −108R | **−45R** |
+| Random din entry (same SL/target) | +0.04R | |
+
+Kya badla (sab dono time-periods mein consistent the): mote zones (>1 ATR) hataye, range ke mehenge hisse mein buy band,
+SL kam se kam 3% door (warna charges kha jaate hain), weekly-trend ka hard rule hataya (2018–22 mein nuksaan karta tha).
+
+**Imaandar baatein:**
+- Edge chhota hai: ~0.2R per trade. Win rate ~30% hai — 10 mein 7 trades SL hit karte hain, profit 3–4R wale winners se aata hai.
+- **AI model asli data par consistent behtar nahi nikla** (kuch saal fayda, kuch saal nuksaan). Isliye ab decision
+  past similar trades ke asli results se hota hai; AI sirf "experimental raay" dikhata hai.
+- Swing short (supply zones) asli data par loss mein — isliye sirf SELL/AVOID info ke liye.
+- Survivorship bias: aaj ke bade stocks par test hua (jo pichhle 10 saal mein bache aur bade hue). Asli result thoda kam ho sakta hai.
+- Intraday mode asli intraday data par test **nahi** hua (free data nahi mila) — experimental.
+- Testing ke dauraan 2 asli bugs pakde aur fix kiye: trend calculation mein future leak, aur gap-down fill par galat R.
+
+## ₹2,000 jaise chhote capital ke liye (zaroor padho)
+Delivery mein har sell par ~₹14.75 DP charge lagta hai (per stock per din). Asli trades par hisaab:
+
+| Capital | Kitne stocks | Charges ke baad avg per trade |
+|---|---|---|
+| ₹2,000 | 3 | **loss** (−0.47R) |
+| ₹2,000 | 2 | **loss** (−0.20R) |
+| ₹2,000 | 1 | ~break-even (+₹10/trade) |
+| ₹10,000 | 2 | +0.19R (~₹50/trade) |
+| ₹25,000 | 3 | +0.23R (~₹98/trade) |
+
+Isliye **"Aaj ka plan"** charges gin ke hi stocks chunta hai — ₹2,000 par ye 2–3 stocks nahi, zyada se zyada 1 dega,
+aur 1% risk par shayad koi nahi (tab `--risk 5` ka option dikhata hai, jo zyada risky hai).
+
+## Aaj ka plan (report ke top par)
+`--capital` ke hisaab se: kaunsa stock, capital ka kitna %, kitne shares, entry/SL/target, kitne din rakhna,
+SL lage to max loss ₹, target lage to profit ₹, average expected ₹ (charges ke baad). **"Kyun?"** click karne par reasons khulte hain.
+
+## Data sources (multi-source)
+| `--source` | Kya | Cost |
+|---|---|---|
+| `auto` (default) | Yahoo + NSE official data (GitHub: eod2_data) se closing price match. Fark >1% → "DATA CHECK KARO", trade nahi. Yahoo fail → NSE data | free |
+| `nse` | Sirf NSE official data (weekly update — swing ke liye 5 din se purana hua to trade block) | free |
+| `dhan` | Dhan Data API (`DHAN_CLIENT_ID`, `DHAN_ACCESS_TOKEN` env vars). Docs se likha, live test nahi | ₹499/mahina — ₹2,000 capital par **mat lo** |
+
+Prices ab dividend-adjusted nahi (jaise exchange par trade hote hain), taaki entry/SL asli order price se match karein.
+
+
+## Kya-kya support karta hai
+| Cheez | Support | Note |
+|---|---|---|
+| **Swing / positional (delivery)** | ✅ default `--mode swing` | Daily entry, Weekly + Monthly confirm, din–hafte hold |
+| **Intraday (cash)** | ✅ `--mode intraday` | 15-min entry, 1-hour + Daily confirm, buy **aur short dono**, 3:15 se pehle square-off |
+| NSE / BSE stocks | ✅ | `RELIANCE` (NSE auto), `500325.BO` (BSE) |
+| ETFs | ✅ | `NIFTYBEES`, `GOLDBEES`, `BANKBEES` |
+| Index analysis | ✅ | `^NSEI`, `^NSEBANK` (sirf chart/zones; fundamentals nahi) |
+| US stocks / crypto | ⚠️ technically chalega | `AAPL`, `BTC-USD` — Nifty filter `--no-index` ke saath chalao |
+| F&O (futures/options) | ❌ jaan-boojh ke nahi | |
+| Automatic order placing | ❌ jaan-boojh ke nahi | Signal deta hai, order aap khud lagate ho (SEBI algo rules + safety) |
+
+
+Har stock ko **Monthly → Weekly → Daily** par dekhta hai, demand/supply zones mark karta hai,
+pichhle 10 saal mein in rules ka **asli backtest** chalata hai, us data se ek **AI model** train karta hai,
+aur phir har stock ke liye seedha bolta hai:
+
+| Signal | Matlab |
+|---|---|
+| **BUY NOW** | Price abhi strong demand zone mein hai, sab filters pass. Delivery buy + SL lagao |
+| **BUY LIMIT** | Price zone ke 5% andar. Entry price par limit order laga do |
+| **WAIT FOR PRICE** | Setup achha, price door. Alert lagao, upar se mat kharido |
+| **SELL / AVOID** | Price strong supply zone par, trend kamzor. Naya buy nahi; holding ho to exit/profit book socho |
+| **NO TRADE** | Koi high-probability setup nahi. Paise mat lagao |
+
+Har stock teen step mein judge hota hai: **1. Fundamentals** (company achhi hai?) → **2. Technical** (abhi sahi price/time hai?) → **3. Final decision**.
+Kamzor company par chart setup aaye to bhi signal **AVOID (WEAK FUNDAMENTALS)** ho jata hai.
+
+Saath mein: **win probability, kitne din hold, entry/SL/target, quantity**, aur "ye decision kyun" (har rule ke points).
+
+> ⚠️ Probability = guarantee nahi. Backtest pichhla data hai. Pehle 2–3 mahine paper trading. Financial advice nahi hai.
+> **Short selling** delivery (cash) mein overnight possible nahi — sirf intraday ya F&O mein. Isliye SELL signal ka matlab "avoid/exit" hai.
+
+---
+
+## Intraday — pehle ye padho
+- SEBI ki study ke hisaab se **10 mein se 7 intraday traders** (equity cash) ne FY23 mein loss kiya. Intraday sabse mushkil game hai.
+- Yahoo ka free data: 15-min sirf **pichhle 60 din**, 1-hour 2 saal. Isliye intraday backtest chhota hota hai, aur AI ko kam trades milte hain.
+  Watchlist badi rakho (50+ liquid stocks).
+- Yahoo ka intraday data thoda **delay** ho sakta hai. Asli intraday ke liye broker ka live feed (Kite/Fyers API) behtar hai.
+- Costs intraday mein kam hain (~0.08% round-trip) par trades zyada → kharcha jaldi jud jata hai.
+- **Market hours mein** chalao (9:30 ke baad, har 15 min). 2:45 ke baad naya trade nahi deta, sab 3:15 tak band.
+
+## Har run ke saath behtar kaise hota hai (self-improvement)
+1. **AI har run fresh train hota hai** — naya data aaya, naye trades jude, model update.
+2. **Live track record (journal/)**: har run ke BUY/SHORT signals save hote hain. Agle runs mein naye prices se check
+   hota hai — order fill hua? target laga ya SL? Report mein *"Live track record"* section. 30+ trades ke baad ye
+   sabse imaandar number hai: system ne jo bola tha, us par asal mein kya hua.
+3. **`--tune` (hafte mein ek baar)**: 36×4 settings combos (target kitna door, SL buffer, min R:R) try karta hai
+   purane 70% data par, phir naye 30% (unseen) par check. Naye settings **tabhi save** hote hain jab dono hisso mein
+   profit ho aur default se behtar ho. Warna default hi rehta hai (overfitting se bachav). Saved: `tuned_params.json`,
+   agle runs khud use karte hain (`--ignore-tuned` se band).
+
+## Roz ka routine
+- **Swing**: market band hone ke baad (3:45 PM+) → `python scan.py --watchlist watchlist.txt` → report dekho → limit orders lagao.
+- **Intraday**: market hours mein har 15 min → `python scan.py --mode intraday --watchlist watchlist.txt`.
+- **Weekend**: `python scan.py --watchlist watchlist.txt --tune` (2–10 min).
+
+## Setup aur chalana
+
+```bash
+pip install -r requirements.txt
+python scan.py --watchlist watchlist.txt --capital 100000 --risk 1
+```
+Pehli baar data download hoga (2–5 min), phir usi din `data_cache/` se fast chalega. Roz market band hone ke baad (3:45 PM ke baad) chalao.
+
+Options: `--tickers RELIANCE TCS`, `--min-prob 0.45`, `--min-rr 2.5`, `--csv-dir my_data`, `--refresh`, `--no-charts`.
+
+## Output (`output/`)
+- `report.html` — **yahi kholo.** Signals, backtest results, AI kitna bharosemand hai.
+- `charts/<STOCK>.html` — Weekly + Daily chart, sab zones aur ENTRY/SL/TARGET lines.
+- `charts/_equity.html` — backtest mein paisa kaise badha/ghata.
+- `backtest_trades.csv` — har purana trade (Excel mein dekh sakte ho).
+- `all_setups_today.csv` — aaj ke saare candidate setups, rejected wale bhi.
+
+---
+
+## Basics — pehle ye samjho (beginner)
+
+**Candle**: ek din (ya hafte/mahine) ka Open, High, Low, Close. Green = upar band hua, red = neeche.
+
+**Timeframe**: Monthly chart = bada picture (saalon ka), Weekly = mahino ka, Daily = dino ka.
+Rule: *bade timeframe ki direction mein, chhote timeframe par entry.*
+
+**Demand zone**: jahan price kuch din ruka (chhoti candles = "base") aur phir **zor se upar bhaga**.
+Matlab wahan bade buyers (institutions) ke orders the. Price wapas aaye to wahan se phir upar jaane ka chance.
+**Supply zone**: ulta — wahan se price zor se neeche gira; sellers baithe hain.
+
+**Fresh zone**: jahan price bhaagne ke baad kabhi wapas nahi aaya. Pehli baar wapas aane par sabse strong hota hai
+(bade players ke bache hue orders wahin hote hain). Har test ke baad zone kamzor hota hai.
+
+**Trend**: Higher-highs + higher-lows = UP. EMA (average price line) upar ki taraf = UP.
+
+**Stop-loss (SL)**: woh price jahan tum maan lete ho ki galat the aur nikal jaate ho. **Bina SL ke trade nahi.**
+
+**R (risk unit)**: Entry − SL = 1R. Agar ₹1000 risk kiya aur ₹3000 kamaya = +3R.
+**Reward:Risk 3** matlab har ₹1 risk par ₹3 ka target.
+
+**Win rate vs profit**: 3R target wale system mein sirf 35–40% trades jeet kar bhi profit hota hai:
+10 trades → 4 jeete (+12R) − 6 haare (−6R) = **+6R**. Isliye 90% win rate ke peeche mat bhaago.
+
+**Expectancy**: ek trade se average kitna milega = p × reward − (1 − p) × risk. Positive = long term mein profit.
+
+**Position sizing**: Quantity aisi ki SL hit hone par sirf capital ka 1% jaye. 10 loss lagatar bhi aaye to sirf ~10% gaya — game mein bane rahoge.
+
+---
+
+## Fundamentals — company achhi hai ya nahi
+
+Technical batata hai **kab** kharidna hai, fundamentals batate hain **kya** kharidna layak hai.
+Delivery mein aap company ke hisse-daar ho — isliye kamzor business mat pakdo.
+
+| Group | Check | Rule | Matlab |
+|---|---|---|---|
+| Quality | ROE | ≥ 15% | Shareholders ke ₹100 par saal ka profit |
+| Quality | ROCE | ≥ 15% | Poore lagaye paise (equity + karza) par return |
+| Quality | Net margin | ≥ 8% | ₹100 sale mein kitna profit bachta hai |
+| Safety | Debt/Equity | ≤ 1 | Karza apne paise se kam |
+| Safety | Interest coverage | ≥ 3x | Profit se byaaj aaram se bhar sake |
+| Safety | Current ratio | ≥ 1 | Saal bhar ke bills bharne layak assets |
+| Safety | Profit mein | haan | Loss wali company = zyada risk |
+| Growth | Sales growth (3 saal) | ≥ 10%/yr | Business bada ho raha hai |
+| Growth | Profit growth (3 saal) | ≥ 10%/yr | Kamai badh rahi hai |
+| Cash | Cash conversion | ≥ 0.8 | Kagazi profit asli cash mein aa raha hai |
+| Cash | Free cash flow | 2 of 3 yrs + | Kharche ke baad cash bachta hai |
+| Valuation | P/E | 0–40 | Bahut mehenga to nahi |
+| Valuation | PEG | ≤ 2 | Growth ke hisaab se price theek |
+| Size | Market cap | ≥ ₹5,000 cr | Chhoti companies zyada risky |
+
+Banks/NBFC ke liye Debt/Equity, current ratio, cash flow checks skip hote hain (unka business hi udhaar ka hai), P/B check hota hai.
+Score = pass hue checks ka weighted %: **STRONG ≥ 70, OK 50–69, WEAK < 50**. Red flags (loss, D/E > 2, byaaj nahi bhar pa rahi,
+cash nahi aa raha, P/E > 80) mein se 2+ ho to WEAK.
+
+**Data**: Yahoo Finance (free) se aata hai, 7 din cache. Indian stocks ke liye kabhi-kabhi data adhoora hota hai → "UNKNOWN".
+Behtar data chahiye to Screener.in se numbers lekar `fundamentals.csv` banao (columns: `ticker,roe_pct,roce_pct,debt_to_equity,sales_cagr_3y_pct,profit_cagr_3y_pct,pe,...`
+— poori list `output/fundamentals.csv` ke header mein) aur `--fundamentals-csv fundamentals.csv` do. Aapke numbers Yahoo ko override karenge.
+
+**Imaandari**: Yahoo sirf *aaj* ke numbers deta hai, 5 saal pehle kya pata tha woh nahi. Isliye fundamentals backtest/AI mein nahi hain —
+woh upar se ek safety filter hain. (Purane numbers se backtest karna "future dekh ke" test karna hoga.)
+
+## System decision kaise leta hai (step by step)
+
+```
+Price data (10 saal)
+   │
+   ├─► 1. ZONES: har timeframe par base + explosive candle dhoondo  ─┐
+   ├─► 2. TREND: Monthly/Weekly/Daily — UP / DOWN / SIDEWAYS         │
+   │                                                                 ▼
+   │   3. SETUP: fresh zone → entry (zone ka upar wala edge), SL (zone ke neeche),
+   │            target (agla opposite zone, max 4R), confluence, curve location
+   │            → RULE SCORE + reasons
+   │
+   ├─► 4. BACKTEST: pichhle 10 saal ka har aisa setup simulate karo
+   │            (sirf us din tak ka data use karke — future ka data nahi)
+   │            → har trade: jeeta/haara, kitne R, kitne din laga
+   │
+   ├─► 5. AI MODEL: in hazaron purane trades se seekho kaunse features jeetne
+   │            se jude hain → aaj ke setup ki WIN PROBABILITY
+   │
+   ├─► 5b. MARKET: Nifty ka trend + stock Nifty se strong/kamzor (relative strength)
+   │
+   ├─► 6. FUNDAMENTALS: company STRONG / OK / WEAK / UNKNOWN (gate, upar dekho)
+   │
+   └─► 7. DECISION: rules pass? + probability ≥ 35%? + expectancy ≥ +0.15R? + fundamentals WEAK nahi?
+                → BUY NOW / BUY LIMIT / WAIT / SELL-AVOID / NO TRADE
+                → hold time = similar purane winners ko kitne din lage
+```
+
+### "AI" asal mein kya karta hai? (v5: experimental, decision mein use nahi hota)
+Ye koi jaadu nahi — ek **logistic regression** model hai (machine learning ka sabse simple aur samajhne-layak model).
+1. Har purane trade ke ~19 "features" nikaale jaate hain: weekly trend saath tha ya nahi, zone kitna fresh, leg-out candle kitni strong, Reward:Risk, Weekly/Monthly zone ke andar tha ya nahi, price range mein kahan tha, stock kitna volatile...
+2. Har trade ka result pata hai (jeeta = 1, haara = 0).
+3. Model har feature ko ek **weight** deta hai — jaise "weekly trend saath ho to +0.8, zone purana ho to −0.3".
+   Aaj ke setup ke features × weights jod ke probability nikalti hai (0 se 100%).
+4. **Imaandari ka test**: model ko sirf purane 70% trades par sikhaya jaata hai aur naye 30% par check kiya jaata hai jo usne kabhi nahi dekhe. Report mein yahi numbers dikhte hain. Agar AI ke chune trades rules-only se behtar nahi, to us par bharosa mat karo.
+
+Report ke "AI ne kya seekha" section mein har weight plain Hinglish mein dikhta hai — black box nahi.
+
+### Training kahan hoti hai? (koi "trainer" ya GPU nahi chahiye)
+Training **aapke laptop par** hoti hai, har baar jab `python scan.py` chalate ho:
+1. Script 10 saal ka data download karti hai → backtest se ~2,000–5,000 purane trades banti hain (yahi "training data" hai, har trade ka result pata hai).
+2. Logistic regression sirf ~20 numbers (weights) seekhta hai. Ye normal laptop CPU par **1 second se kam** mein ho jata hai — GPU ki zaroorat nahi.
+3. Isliye model hamesha aapki watchlist aur latest data par fresh train hota hai. Watchlist badi = zyada trades = behtar seekhna (50+ stocks achha hai).
+
+### Testing jo maine kiya
+- **No-lookahead tests (swing + intraday)**: kisi moment ka setup future data hata ke dobara banaya — bilkul same aana chahiye.
+  Is test ne ek asli bug pakda (trend ki EMA length poore data ki lambai se choose ho rahi thi = future leak) — fix kiya.
+- Intraday: har trade usi din band, 2:45 ke baad ki entries reject.
+- Journal: signal record → agle run mein result check → same signal dobara record nahi.
+- Unit tests: zone detection, zone toot-na, touch count.
+- **No-lookahead test**: kisi din ka setup future data hata ke dobara banaya — bilkul same aata hai.
+- **Random data test**: pure random price par system ne koi trade signal nahi diya (sahi — random mein edge nahi hota).
+- **Planted-edge test**: jahan data mein trend ka edge daala, wahan AI ne pakda: unseen trades par rules-only −0.32R/trade vs rules+AI +0.84R/trade.
+
+Asli NSE data par kitna kaam karta hai — ye aapke `report.html` ka backtest section batayega.
+**Agar backtest negative aaye to us strategy se paisa mat lagao.**
+
+---
+
+## Rules badalna (`mtfscan/config.py`)
+| Setting | Default | Kya karta hai |
+|---|---|---|
+| `risk_per_trade_pct` | 1.0 | ek trade mein capital ka kitna % risk |
+| `min_rr` | 2.0 | isse kam Reward:Risk wale trade reject |
+| `max_target_rr` | 4.0 | target kitna door tak (kam = zyada win rate, kam profit/trade) |
+| `min_probability` | 0.35 | signal ke liye minimum win probability |
+| `min_expectancy_r` | 0.15 | minimum expected profit per trade |
+| `max_hold_bars` | 60 | itne trading din baad exit agar SL/target nahi laga |
+| `only_fresh_zones` | True | sirf kabhi-test-na-hue zones |
+| `cost_pct` | 0.25 | delivery ka total kharcha (STT, brokerage) |
+| `use_fundamentals` | True | WEAK fundamentals par BUY block (`--no-fundamentals` se band) |
+
+## Tests
+```bash
+python tests/test_engine.py
+```
