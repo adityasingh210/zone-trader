@@ -1,5 +1,27 @@
 # Zone Trader v8 — kaunsa method sach mein kaam karta hai (asli data, imaandar test)
 
+## 💰 Investment mode (bina stop-loss, lambe time ke liye) — app ka default mode
+App mein left side sabse upar **🔀 Mode chuno**: *💰 Investment (SIP / ETFs)* ya *📈 Trading (swing)*.
+Investment mein: amount bharo (default = aapka capital, jaise ₹2000) → units bharo (pehli baar 0) → **✅ Plan banao** →
+table batata hai kaunse ETF ke kitne units lene hain (pura paisa unit-by-unit 20% target ki taraf lagta hai;
+₹2000 → 1 NIFTYBEES + 1 JUNIORBEES + 1 BANKBEES + 2 GOLDBEES = ₹1,931). Broker mein **Delivery/CNC** chuno, MTF nahi.
+
+**5 ETFs mein barabar 20%:** NIFTYBEES (Nifty 50), JUNIORBEES (Next 50), BANKBEES (Bank), GOLDBEES (Gold), MON100 (Nasdaq 100).
+Asli NSE ETF data par test (charges + DP sahit):
+
+| Tareeka | 2012–26 | 2023–26 | Sabse badi girawat |
+|---|---|---|---|
+| Sirf Nifty hold | 12.6%/saal | 11.2% | −29% |
+| **5-ETF barabar** | **~16%/saal** | **~21%** | **~−19%** |
+| SIP ₹10k/mahina — 5-ETF | **16.3%** (₹17.3L → ₹61.9L) | | |
+| SIP ₹10k/mahina — sirf Nifty | 11.9% (₹17.3L → ₹43.3L) | | |
+| 200-DMA timing (girne par bahar) | 3.5–5.5%/saal **kam** | | girawat kam |
+
+Rules: **har mahine SIP** · naya paisa jo ETF 20% se peeche ho usme · **rebalance sirf jab koi ETF 15% se kam / 25% se zyada** ho
+(monthly rebalance jitna return, ~10x kam charges) · **stop-loss nahi**, girawat mein becho mat · nikalo jab goal ho.
+Timing ("kab ghuse/nikle") ne return kam kiya; girawat mein double SIP se sirf ~0.1%/saal ka fark.
+Nasdaq/Gold ki 2012–26 ki tezi is result mein shaamil hai — future mein kam ho sakta hai. Financial advice nahi.
+
 ## v8 ka nateeja (sabse zaroori)
 Sab tests: asli NSE data, charges sahit, **point-in-time universe** (har din usi waqt ke top-500 liquid stocks — aaj ke
 winners chun ke test karne wali galti hata di), 2023–26 data chhupa ke final test.
@@ -61,7 +83,7 @@ Kaunse trades milte hain is par kismat ka bada role hai: same rules, alag order 
 ## App chalana (roz ka kaam)
 1. Ek baar: `pip install -r requirements.txt`
 2. Roz: **`run_app.bat` par double-click** (Windows) ya `streamlit run app.py` → browser mein app khulega.
-3. Left side: apna capital, risk %, style → **Scan karo**.
+3. Left side **Mode chuno**: Investment (SIP plan) ya Trading. Trading mein: capital, risk %, style → **Scan karo**.
 4. **"Aaj kya karna hai"** tab: har stock ke liye — kitna ₹ / kitne shares, entry, SL, target, kitne din, aur step-by-step
    order instructions (abhi LIMIT BUY ya GTT order, kis price par, kab tak valid, fill ke baad OCO SL+target, time-exit ki date).
    "Kyun?" aur "Chart dekho" click karne par hi khulte hain.
