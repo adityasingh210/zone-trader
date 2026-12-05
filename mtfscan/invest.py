@@ -72,7 +72,7 @@ def plan_new_money(amount: float, prices: dict, units: dict):
     left = amount
     total_after = sum(vals.values()) + amount
     while True:
-        afford = [k for k in prices if prices[k] <= left]
+        afford = [k for k in prices if 0 < prices[k] <= left]       # a 0/negative price would loop forever
         if not afford:
             break
         k = max(afford, key=lambda x: (total_after * TARGET - vals[x]) / total_after)

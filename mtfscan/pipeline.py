@@ -65,7 +65,7 @@ def run(opts=None, log=print, progress=None, **kw):
     syms = list(dict.fromkeys(symbols))
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
-    tick = [normalize_ticker(r) for r in syms]
+    tick = list(dict.fromkeys(normalize_ticker(r) for r in syms))     # RELIANCE and RELIANCE.NS -> once
     loaded, done = {}, 0
     with ThreadPoolExecutor(max_workers=1 if a.csv_dir else 6) as ex:      # downloads in parallel (I/O bound)
         futs = {ex.submit(load_with_checks, t, cfg, a.source, a.csv_dir, a.refresh): t for t in tick}

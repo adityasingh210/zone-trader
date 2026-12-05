@@ -70,7 +70,7 @@ def make_chart(mkt, dec: dict, path):
         breaks.append(dict(bounds=[15.5, 9.25], pattern="hour"))
         fig.update_xaxes(rangebreaks=breaks, row=1, col=1)
     fig.update_xaxes(rangebreaks=breaks, row=2, col=1)
-    fig.write_html(str(path), include_plotlyjs="cdn")
+    fig.write_html(str(path), include_plotlyjs="cdn", encoding="utf-8")
 
 
 def equity_chart(trades: pd.DataFrame, path=None):

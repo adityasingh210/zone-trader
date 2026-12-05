@@ -16,7 +16,7 @@ ACTIONABLE = ("BUY NOW", "BUY LIMIT", "SHORT NOW", "SHORT LIMIT")
 
 
 def _size(p, capital, budget, risk_pct):
-    by_risk = math.floor(capital * risk_pct / 100 / p["risk"]) if p["risk"] > 0 else 0
+    by_risk = math.floor(capital * risk_pct * p.get("size_mult", 1.0) / 100 / p["risk"]) if p["risk"] > 0 else 0
     by_cash = math.floor(budget / p["entry"])
     return max(0, min(by_risk, by_cash))
 
@@ -36,7 +36,7 @@ def _position(d, capital, budget, cfg, risk_pct):
         "max_loss_pct": round((q * p["risk"] + cfg.dp_charge) / capital * 100, 1),
         "max_profit": round(q * abs(p["target"] - p["entry"]) - cfg.dp_charge),
         "expected_rs": round(exp, 1), "hold": p.get("hold"), "reasons": p["reasons"], "explain": d["explain"],
-        "fund": d.get("fund"), "confidence": d.get("confidence"), "live_price": d.get("live_price"),
+        "size_mult": p.get("size_mult", 1.0), "fund": d.get("fund"), "confidence": d.get("confidence"), "live_price": d.get("live_price"),
     }
 
 

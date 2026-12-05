@@ -15,14 +15,16 @@ import pandas as pd
 
 def simulate_portfolio(trades: pd.DataFrame, capital: float, risk_pct: float, max_positions: int,
                        cost_pct: float, dp_charge: float, sells_per_trade: int = 1, side="LONG",
-                       start=None, end=None):
+                       start=None, end=None, size_col=None, dd_cut_pct=0.0, dd_scale=0.5):
+    """size_col : column with a per-trade risk multiplier (e.g. AI size 0.5 / 1 / 1.5)
+    dd_cut_pct : if equity is this many % below its peak, risk per trade is multiplied by dd_scale"""
     t = trades[(trades["side"] == side) & trades["passes_rules"]].copy()
     if start is not None:
         t = t[t["date"] >= pd.Timestamp(start)]
     if end is not None:
         t = t[t["date"] < pd.Timestamp(end)]
     t = t.sort_values(["date", "score"], ascending=[True, False])
-    cash, equity = capital, capital
+    cash, equity, peak = capital, capital, capital
     open_pos = []                       # (exit_date, cash_back, pnl, row)
     done = []
     for _, r in t.iterrows():
@@ -32,6 +34,7 @@ def simulate_portfolio(trades: pd.DataFrame, capital: float, risk_pct: float, ma
             if p[0] < r["date"]:
                 cash += p[1]
                 equity += p[2]
+                peak = max(peak, equity)
                 done.append(p[3])
             else:
                 still.append(p)
@@ -41,7 +44,10 @@ def simulate_portfolio(trades: pd.DataFrame, capital: float, risk_pct: float, ma
         risk_ps = abs(r["fill"] - r["stop_loss"])
         if risk_ps <= 0:
             continue
-        q = min(math.floor(equity * risk_pct / 100 / risk_ps),
+        rp = risk_pct * (float(r[size_col]) if size_col else 1.0)
+        if dd_cut_pct and equity < peak * (1 - dd_cut_pct / 100):
+            rp *= dd_scale
+        q = min(math.floor(equity * rp / 100 / risk_ps),
                 math.floor(min(cash, equity / max_positions) / r["fill"]))
         if q < 1:
             continue
@@ -68,6 +74,9 @@ def _stats(df: pd.DataFrame, capital: float) -> dict:
     months = pd.period_range(df["date"].min(), df["exit_date"].max(), freq="M")
     monthly = df.groupby(df["exit_date"].dt.to_period("M"))["pnl"].sum().reindex(months, fill_value=0.0)
     years = max((df["exit_date"].max() - df["date"].min()).days / 365.25, 0.5)
+    eq_m = (capital + monthly.cumsum())
+    ret_m = monthly / eq_m.shift(1).fillna(capital)
+    sharpe = float(ret_m.mean() / ret_m.std() * np.sqrt(12)) if ret_m.std() > 0 else 0.0
     final = float(df["equity"].iloc[-1])
     return {
         "trades": int(len(df)), "win_rate": round(float((df["pnl"] > 0).mean() * 100), 1),
@@ -76,6 +85,6 @@ def _stats(df: pd.DataFrame, capital: float) -> dict:
         "avg_month_pnl": round(float(monthly.mean())), "median_month_pnl": round(float(monthly.median())),
         "green_months_pct": round(float((monthly > 0).mean() * 100), 1),
         "worst_month": round(float(monthly.min())), "best_month": round(float(monthly.max())),
-        "max_drawdown_pct": round(float(dd), 1), "avg_trade_pnl": round(float(df["pnl"].mean()), 1),
+        "max_drawdown_pct": round(float(dd), 1), "sharpe": round(sharpe, 2), "avg_trade_pnl": round(float(df["pnl"].mean()), 1),
         "monthly": monthly, "trades_df": df,
     }

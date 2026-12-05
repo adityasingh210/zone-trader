@@ -24,6 +24,38 @@ def normalize_ticker(t: str) -> str:
     return t + ".NS"                               # NSE by default; use .BO for BSE
 
 
+_SPLIT_RATIOS = (1.5, 2, 3, 4, 5, 10, 20)   # 1:2 bonus, 1:1 bonus or 1:2 split, 1:5 split, 1:10 ...
+
+
+def fix_unadjusted_splits(df: pd.DataFrame, min_drop=0.30, tol=0.03) -> pd.DataFrame:
+    """Some sources leave a bonus/split unadjusted: a fake 50-90% overnight 'crash' that creates false
+    zones and fake stop-loss hits. If the overnight gap (prev close -> open) matches a common
+    split/bonus ratio (2 = 1:1 bonus or 1:2 split, 5, 10 ...) within 3%, scale all earlier prices down
+    (and volumes up) by that ratio. Real crashes rarely land exactly on such a ratio."""
+    if len(df) < 2:
+        return df
+    o, c = df["Open"].to_numpy(float), df["Close"].to_numpy(float)
+    events = []
+    for i in range(1, len(df)):
+        if o[i] <= 0 or c[i - 1] <= 0 or o[i] > c[i - 1] * (1 - min_drop):
+            continue
+        ratio = c[i - 1] / o[i]
+        best = min(_SPLIT_RATIOS, key=lambda r: abs(ratio / r - 1))
+        if abs(ratio / best - 1) <= tol:
+            events.append((i, best))
+    if not events:
+        return df
+    df = df.astype({k: float for k in df.columns if k in ("Open", "High", "Low", "Close", "Volume", "Delivery")})
+    px = [k for k in ("Open", "High", "Low", "Close") if k in df]
+    vol = [k for k in ("Volume", "Delivery") if k in df]
+    for i, r in events:
+        df.iloc[:i, [df.columns.get_loc(k) for k in px]] /= r
+        for k in vol:
+            df.iloc[:i, df.columns.get_loc(k)] = df[k].iloc[:i] * r
+    df.attrs["split_fixes"] = [(str(df.index[i].date()), r) for i, r in events]
+    return df
+
+
 def clean(df: pd.DataFrame) -> pd.DataFrame:
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
@@ -42,7 +74,10 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     df = df.sort_index()
     df = df[~df.index.duplicated(keep="last")]
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
-    return df[(df["High"] >= df["Low"]) & (df["Close"] > 0)]
+    df = df[(df["High"] >= df["Low"]) & (df["Close"] > 0)]
+    if len(df) > 1 and (df.index == df.index.normalize()).all():      # daily bars only
+        df = fix_unadjusted_splits(df)
+    return df
 
 
 def resample(df: pd.DataFrame, rule: str, **kw) -> pd.DataFrame:

@@ -65,6 +65,7 @@ class Settings:
     bar_minutes: int = None
     no_entry_after: str = "14:45"       # intraday: no new trades after this time
     allow_short_trades: bool = False    # swing delivery cannot short overnight
+    use_ai_size: bool = False           # AI score -> 0.5x / 1x / 1.5x of normal risk (on in highwin style)
     trail_atr: float = 0.0              # >0: after partial/breakeven, trail stop k x ATR behind best price
 
     # ---------------- Trade plan ----------------
@@ -131,7 +132,7 @@ def make_settings(profile: str = "swing", tuned_file="tuned_params.json", use_tu
 STYLES = {
     # tested on 500 NSE stocks, unseen 2023-26 longs: rules 62% win +0.11R; with AI gate 65% win, +0.195R
     "highwin": dict(partial_r=0.75, partial_frac=0.5, max_target_rr=2.0, min_rr=1.0, min_sl_atr=2.0, use_ai_gate=True,
-                    min_expectancy_r=0.05),
+                    min_expectancy_r=0.05, use_ai_size=True),
     # ~29% wins but bigger winners, avg +0.20R
     "profit": dict(),
 }

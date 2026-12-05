@@ -56,8 +56,11 @@ def evaluate_live(mkt: Market, model, trades: pd.DataFrame) -> list:
             p_ai = model.predict(s["features"]) if model else None
             gate = cfg.use_ai_gate and model is not None and model.gbm is not None
             ai_ok = model.gate_ok(s["features"]) if gate else True
+            size_mult = 1.0
             if gate:
                 p_ai = model.gate_prob(s["features"])
+                if getattr(cfg, "use_ai_size", False):
+                    size_mult = model.size_mult(s["features"])
             hist_src = model.picked_oos if gate else trades       # honest walk-forward stats of AI-picked trades
             p_hist, n_hist = historical_rate(hist_src, s["side"], rr=s["rr"])
             p_stock, n_stock = historical_rate(trades, s["side"], mkt.ticker)
@@ -81,7 +84,7 @@ def evaluate_live(mkt: Market, model, trades: pd.DataFrame) -> list:
             status = "IN ZONE" if touching else "NEAR" if s["dist_pct"] <= cfg.near_pct else "WAIT"
             qty = 0
             if d == 1 or cfg.allow_short_trades:
-                qty = max(0, min(math.floor(cfg.capital * cfg.risk_per_trade_pct / 100 / s["risk"]),
+                qty = max(0, min(math.floor(cfg.capital * cfg.risk_per_trade_pct * size_mult / 100 / s["risk"]),
                                  math.floor(cfg.capital * cfg.max_alloc_pct / 100 / s["entry"])))
             if not ai_ok:
                 s["passes_rules"] = False
@@ -92,7 +95,7 @@ def evaluate_live(mkt: Market, model, trades: pd.DataFrame) -> list:
                 "n_hist": n_hist, "p_stock": None if p_stock is None else round(p_stock, 3), "n_stock": n_stock,
                 "probability": None if p is None else round(p, 3),
                 "expectancy_r": None if exp_r is None else round(exp_r, 2),
-                "status": status, "qty": qty, "capital_needed": round(qty * s["entry"]),
+                "status": status, "qty": qty, "size_mult": size_mult, "capital_needed": round(qty * s["entry"]),
                 "max_loss": round(qty * s["risk"]),
                 "hold": _hold_estimate(trades, mkt.ticker, s["side"], s["entry_tf"], cfg.intraday),
             })

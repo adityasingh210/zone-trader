@@ -10,6 +10,7 @@ If they disagree by more than 1% (median), the stock is flagged and no trade is 
 """
 import io
 import os
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -21,10 +22,28 @@ from .data import clean
 NSE_GITHUB = "https://raw.githubusercontent.com/BennyThadikaran/eod2_data/main/daily/{}.csv"
 
 
-def _get(url, **kw):
-    import requests
+_session, _session_lock = None, threading.Lock()
 
-    r = requests.get(url, timeout=30, **kw)
+
+def _http():
+    """One shared HTTP session (connection reuse) that retries 429 / 5xx with backoff."""
+    global _session
+    with _session_lock:
+        if _session is None:
+            import requests
+            from requests.adapters import HTTPAdapter
+            from urllib3.util.retry import Retry
+
+            s = requests.Session()
+            retry = Retry(total=3, backoff_factor=1.0, status_forcelist=(429, 500, 502, 503, 504),
+                          allowed_methods=frozenset({"GET", "POST"}))
+            s.mount("https://", HTTPAdapter(max_retries=retry, pool_maxsize=10))
+            _session = s
+        return _session
+
+
+def _get(url, **kw):
+    r = _http().get(url, timeout=30, **kw)
     r.raise_for_status()
     return r
 
@@ -59,6 +78,7 @@ def cross_check(a: pd.DataFrame, b: pd.DataFrame, days=20, tol_pct=1.0):
 # ----------------------------------------------------------------------------- Dhan (optional, paid)
 _MASTER = "https://images.dhan.co/api-data/api-scrip-master.csv"
 _master_cache = None
+_master_lock = threading.Lock()
 
 
 def dhan_enabled():
@@ -67,22 +87,33 @@ def dhan_enabled():
 
 def _dhan_security_id(symbol):
     global _master_cache
-    if _master_cache is None:
-        m = pd.read_csv(io.StringIO(_get(_MASTER).text), low_memory=False)
-        m = m[(m["SEM_EXM_EXCH_ID"] == "NSE") & (m["SEM_SEGMENT"] == "E")]
-        if "SEM_SERIES" in m:
-            m = m[m["SEM_SERIES"].isin(["EQ", "BE"])]
-        _master_cache = dict(zip(m["SEM_TRADING_SYMBOL"].str.upper(), m["SEM_SMST_SECURITY_ID"].astype(str)))
+    with _master_lock:                    # 6 download threads may ask at once: load the master only once
+        if _master_cache is None:
+            _master_cache = _load_master()
     sid = _master_cache.get(symbol.upper())
     if not sid:
         raise ValueError(f"Dhan security id not found for {symbol}")
     return sid
 
 
-def _dhan_post(path, body):
-    import requests
+def _load_master(cache_dir="data_cache"):
+    """Dhan's instrument list (~30 MB) - kept on disk for a day instead of downloading on every start."""
+    p = Path(cache_dir) / "dhan_scrip_master.csv"
+    if p.exists() and time.time() - p.stat().st_mtime < 24 * 3600:
+        text = p.read_text(encoding="utf-8")
+    else:
+        text = _get(_MASTER).text
+        p.parent.mkdir(exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+    m = pd.read_csv(io.StringIO(text), low_memory=False)
+    m = m[(m["SEM_EXM_EXCH_ID"] == "NSE") & (m["SEM_SEGMENT"] == "E")]
+    if "SEM_SERIES" in m:
+        m = m[m["SEM_SERIES"].isin(["EQ", "BE"])]
+    return dict(zip(m["SEM_TRADING_SYMBOL"].str.upper(), m["SEM_SMST_SECURITY_ID"].astype(str)))
 
-    r = requests.post("https://api.dhan.co/v2" + path, json=body, timeout=30, headers={
+
+def _dhan_post(path, body):
+    r = _http().post("https://api.dhan.co/v2" + path, json=body, timeout=30, headers={
         "access-token": os.environ["DHAN_ACCESS_TOKEN"], "client-id": os.environ["DHAN_CLIENT_ID"],
         "Content-Type": "application/json", "Accept": "application/json"})
     r.raise_for_status()
