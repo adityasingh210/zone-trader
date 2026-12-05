@@ -43,7 +43,8 @@ with st.sidebar:
     if not INVEST:
         risk = st.slider("Ek trade mein max risk (% capital)", 0.5, 5.0, 1.0, 0.5,
                          help="SL lagne par kitna loss chalega. 1% safe. Chhote capital par charges ki wajah se 3–5% chahiye ho sakta hai.")
-        style = st.radio("Style", ["10 mein ~6 jeet (High-win + AI)", "Max profit (10 mein ~3 jeet, bade winners)"])
+        style = st.radio("Style", ["10 mein ~6 jeet (High-win + AI)", "Max profit (10 mein ~3 jeet, bade winners)"],
+                         help="500 NSE stocks, unseen 2023–26: High-win + AI ~65% trades profit, avg +0.19R. Max profit ~29%, avg +0.21R.")
         mom_share = st.slider("Momentum (monthly) mein kitna % capital", 0, 100, 50, 10) / 100
         mode = st.radio("Trading type", ["Swing / Delivery", "Intraday (asli data par LOSS — sirf dekhne ke liye)"])
         wl_default = (HERE / "watchlist.txt").read_text() if (HERE / "watchlist.txt").exists() else "RELIANCE\nTCS"
@@ -118,6 +119,7 @@ Asli data test (2012–26, charges sahit): **~16% saal**, sabse badi girawat **~
     st.stop()
 
 # ================================================================== TRADING MODE
+settings_now = (capital, risk, style, mom_share, mode, source, use_fund, csv_dir, wl)
 if go_btn:
     symbols = [s.split("#")[0].strip() for s in wl.splitlines() if s.split("#")[0].strip()]
     bar = st.progress(0.0, "Shuru...")
@@ -128,9 +130,11 @@ if go_btn:
                   no_fundamentals=not use_fund, csv_dir=csv_dir or None, log=logs.append, mom_share=mom_share,
                   progress=lambda f, t: bar.progress(min(1.0, f), t))
         st.session_state["res"] = res
+        st.session_state["res_settings"] = settings_now
     except Exception as e:
         st.error(f"Scan nahi ho paya: {e}")
     bar.empty()
+    st.session_state["scan_logs"] = logs
 
 import os
 if os.environ.get("ZT_DEMO_CAP"):
@@ -141,6 +145,11 @@ if os.environ.get("ZT_DEMO_CSV") and "res" not in st.session_state:          # d
                                   csv_dir=os.environ["ZT_DEMO_CSV"], no_fundamentals=True, log=lambda *_: None,
                                   journal_dir="/tmp/zt_demo_journal", style="highwin", mom_share=0.5)
 res = st.session_state.get("res")
+if res and st.session_state.get("res_settings") not in (None, settings_now):
+    st.warning("⚠️ Settings badli hain — neeche purane scan ka result hai. Naye settings ke liye **🔍 Scan karo** dobara dabao.")
+if st.session_state.get("scan_logs"):
+    with st.expander(f"📜 Scan logs ({len(st.session_state['scan_logs'])} lines)"):
+        st.code("\n".join(st.session_state["scan_logs"][-300:]), language=None)
 
 if not res:
     st.info("Left side mein apna capital daalo aur **Scan karo** dabao. Swing ke liye market band hone ke baad "
@@ -148,6 +157,9 @@ if not res:
     st.stop()
 
 cfg, pl, decs = res["cfg"], res["plan"], res["decisions"]
+if not decs:
+    st.error("Kisi bhi stock ka data nahi aaya — internet / watchlist check karo aur dobara Scan karo.")
+    st.stop()
 mk = {m.ticker: m for m in res["markets"]}
 dk = {d["ticker"]: d for d in decs}
 st.caption(f"Data as of {decs[0]['asof']:%d %b %Y %H:%M} · Nifty trend: {res.get('market_trend', '-')} · "
@@ -279,9 +291,7 @@ with tab4:
         st.caption("Ye saare backtest trades ek line mein jodne ka hisaab hai (R mein). Aapke ₹ ka asli simulation neeche hai.")
     t = res["trades"]
     if not t.empty:
-        tmp = HERE / "_equity.html"
-        equity_chart(t, tmp)
-        st.components.v1.html(tmp.read_text(), height=520)
+        st.plotly_chart(equity_chart(t), width="stretch", key="equity")
     mt = res["model"].metrics if res.get("model") else {}
     if mt.get("gate_years"):
         st.subheader("AI filter ka saal-dar-saal test (har saal sirf pichhle saalon se seekh ke)")
@@ -295,7 +305,12 @@ with tab4:
     if not t.empty:
         k = cfg.max_positions if capital >= 10000 else 1
         start = (pd.to_datetime(t["date"]).max() - pd.DateOffset(years=3)).strftime("%Y-%m-%d")
-        sim = simulate_portfolio(t, capital, risk, k, cfg.cost_pct, cfg.dp_charge, 2 if cfg.partial_r else 1, start=start)
+        sk = (id(res), capital, risk, k, start)
+        if st.session_state.get("sim_key") != sk:          # heavy: only recompute when inputs change
+            st.session_state["sim"] = simulate_portfolio(t, capital, risk, k, cfg.cost_pct, cfg.dp_charge,
+                                                         2 if cfg.partial_r else 1, start=start)
+            st.session_state["sim_key"] = sk
+        sim = st.session_state["sim"]
         if sim["trades"]:
             a, b, c, e, f = st.columns(5)
             a.metric("₹ shuru → ab", f"₹{capital:,.0f} → ₹{sim['final']:,.0f}", f"{sim['cagr_pct']:+.1f}%/saal")

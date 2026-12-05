@@ -22,6 +22,31 @@ Rules: **har mahine SIP** · naya paisa jo ETF 20% se peeche ho usme · **rebala
 Timing ("kab ghuse/nikle") ne return kam kiya; girawat mein double SIP se sirf ~0.1%/saal ka fark.
 Nasdaq/Gold ki 2012–26 ki tezi is result mein shaamil hai — future mein kam ho sakta hai. Financial advice nahi.
 
+## v10 (Dec 2026): code review ke fixes + jo idea test kiye
+**Bugs theek kiye:** daily/intraday cache file takraav (`1d` vs `1d_5y`), UTC timestamps ab IST mein, market band hone ke baad
+purana (adhoora din) cache dobara download hota hai, gap-down se SL ke neeche khule trades backtest se hataye (live scan bhi inhe
+chhodta hai), risk=0 guard, expectancy 0.0 ko −9 maanne wala bug, "IN ZONE" tab nahi dikhata jab price zone chhoo ke 0.25R se zyada
+bhaag chuka ho (tab LIMIT order), khaali scan par crash, AI walk-forward mein purge (sirf wahi trades jinka result saal shuru
+hone se pehle pata tha).
+**AI gate ka bada fix:** "achha aadha" chunne ki threshold long aur short ki alag-alag (pehle dono ki ek thi, isliye kamzor longs
+bhi pass ho jaate the). 500 stocks, unseen 2023–26 longs: rules 61.9% jeet / +0.113R → **AI 64.7% jeet / +0.195R**
+(purana gate +0.124R). Har saal ka test: 11 mein se 10 saal AI behtar.
+**Test kiye, nahi lagaye (asli data par nuksaan/fayda nahi):**
+
+| Idea | DEV 2013–22 avg R | Unseen 2023–26 avg R | Faisla |
+|---|---|---|---|
+| Base (rules) | +0.123 | +0.113 | — |
+| Sirf jab Nifty > 200 EMA | +0.113 | +0.082 | ❌ kharab — zone buy girte market mein behtar chalte hain |
+| Nifty 50EMA > 200EMA | +0.086 | +0.062 | ❌ |
+| RS 6-mahine > Nifty | +0.128 | +0.146 | ➖ thoda behtar, trades aadhe; AI pehle se `rs` feature use karta hai |
+| RVOL ≥ 1.5 | +0.093 | +0.198 | ❌ DEV mein kharab = kismat |
+| ATR trailing stop (2–3 ATR) | +0.100 to +0.119 | +0.105 to +0.117 | ❌ fixed 2R target behtar |
+| `auto_adjust=True` | — | — | ❌ nahi kiya: dividend-adjusted price par SL/entry asli order price se alag ho jaata |
+
+**Speed:** data aur fundamentals 6 saath download (pehle ek-ek). Fundamentals 7 din cache (pehle se tha).
+**App:** settings badalne par "dobara Scan karo" warning, Scan logs panel, equity chart seedha app mein, ₹ simulation sirf input
+badalne par dobara.
+
 ## v8 ka nateeja (sabse zaroori)
 Sab tests: asli NSE data, charges sahit, **point-in-time universe** (har din usi waqt ke top-500 liquid stocks — aaj ke
 winners chun ke test karne wali galti hata di), 2023–26 data chhupa ke final test.
