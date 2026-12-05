@@ -205,6 +205,27 @@ with tabB:
 # ------------------------------------------------------------------ 1. action plan
 with tab1:
     st.subheader(f"Aaj ka plan — ₹{pl['capital']:,.0f}")
+    with st.expander("🧩 Poora paisa ek nazar mein (momentum + zones/breakout + cash, sector-wise)"):
+        funds = res.get("funds", {})
+        sec = lambda tk: ((funds.get(tk).metrics or {}).get("sector") if funds.get(tk) is not None else None) or "Unknown"
+        rows = []
+        mo_df = res.get("momentum")
+        if mo_df is not None and len(mo_df) and "₹" in mo_df:
+            for _, r in mo_df[mo_df["₹"] > 0].iterrows():
+                tk = str(r.get("Stock", "")); tk = tk if tk.endswith(".NS") else tk + ".NS"
+                rows.append({"Strategy": "Momentum", "Stock": tk.replace(".NS", ""), "₹": r["₹"], "Sector": sec(tk)})
+        for x in pl["positions"]:
+            rows.append({"Strategy": "Zones/Breakout", "Stock": x["ticker"].replace(".NS", ""), "₹": x["amount"], "Sector": sec(x["ticker"])})
+        total = res.get("total_capital", capital)
+        used = sum(r["₹"] for r in rows)
+        rows.append({"Strategy": "Cash", "Stock": "—", "₹": round(max(0, total - used)), "Sector": "—"})
+        cp = pd.DataFrame(rows)
+        st.dataframe(cp, hide_index=True, width="stretch")
+        bysec = cp[cp["Strategy"] != "Cash"].groupby("Sector")["₹"].sum().sort_values(ascending=False)
+        if len(bysec):
+            st.bar_chart((bysec / max(total, 1) * 100).rename("% capital"), height=200)
+            if (bysec / max(total, 1)).max() > 0.30:
+                st.warning("Ek sector mein 30% se zyada paisa ja raha hai — chaho to ek position chhod do.")
     shown = pl["positions"]
     if not shown and pl.get("alternative"):
         st.warning(" ".join(pl["notes"]))
@@ -328,6 +349,44 @@ with tab4:
             st.caption(f"{k} stock(s) ek saath, risk {risk:g}%/trade. Sirf ek possible raasta — trades kaunse milte, us par result kaafi badal sakta hai.")
         else:
             st.write("Is capital/risk par koi trade possible nahi tha (charges ya share price ki wajah se).")
+
+    if st.toggle("🧩 Multi-alpha portfolio test (zones + momentum + breakout, pichhle 3 saal)", key="ma_toggle"):
+        from mtfscan.multi_alpha import combine, correlation, metrics, momentum_sleeve, trade_sleeve
+        from mtfscan.strategies import breakout as bo_trades
+        if st.session_state.get("ma_key") != id(res):
+            with st.spinner("Teeno strategies ek saath chala raha hoon..."):
+                dl = {m.ticker: m.tfs["D"] for m in res["markets"] if not m.ticker.startswith("^")}
+                closes = pd.DataFrame({k: v["Close"] for k, v in dl.items()}).sort_index()
+                start = (closes.index.max() - pd.DateOffset(years=3)).strftime("%Y-%m-%d")
+                mdl = res.get("model")
+                zt = mdl.picked_oos if (mdl is not None and mdl.picked_oos is not None) else \
+                    t[(t["side"] == "LONG") & t["passes_rules"]] if not t.empty else pd.DataFrame()
+                zt = zt.assign(score=zt["p_oos"]) if "p_oos" in zt else zt
+                bt = pd.DataFrame([x for k, v in dl.items() for x in bo_trades(v, k)])
+                C0 = 100000
+                sl = {}
+                if len(zt):
+                    sl["Zones (AI)"] = trade_sleeve(zt, closes, C0, 1, 5, start=start, sells_per_trade=2 if cfg.partial_r else 1)
+                sl["Momentum"] = momentum_sleeve(closes, C0, top_n=10, start=start)
+                if len(bt):
+                    sl["Breakout"] = trade_sleeve(bt, closes, C0, 1, 5, start=start)
+                half = {k: v / 2 for k, v in sl.items() if k in ("Zones (AI)", "Momentum")}
+                rows = [{"Portfolio": k, **metrics(v)} for k, v in sl.items()]
+                if len(half) == 2:
+                    combo = combine(half)
+                    rows.append({"Portfolio": "50% Zones + 50% Momentum", **metrics(combo)})
+                    sl["50/50 combo"] = combo
+                st.session_state["ma"] = (pd.DataFrame(rows), correlation({k: v for k, v in sl.items() if k != "50/50 combo"}),
+                                          pd.concat(sl, axis=1).ffill() / 1000)
+                st.session_state["ma_key"] = id(res)
+        tbl, corr, curves = st.session_state["ma"]
+        st.dataframe(tbl, hide_index=True, width="stretch")
+        st.line_chart(curves, height=280, y_label="₹1 lakh → (hazaar ₹)")
+        st.caption("Correlation (roz ke returns) — 1 = saath chalte, 0 = alag. Kam correlation = asli diversification.")
+        st.dataframe(corr, width="stretch")
+        st.caption("Ye sirf aapki watchlist par, aaj ke stocks ke saath (survivorship bias) aur ek hi trade-order — README mein "
+                   "point-in-time 1,269 stocks ka imaandar test hai: breakout portfolio mein ~0 (kismat), 50/50 zones+momentum "
+                   "return zyada lekin girawat −37 to −48%.")
 
     st.subheader("Live track record (system ke pichhle signals ka asli result)")
     j = res["journal"]

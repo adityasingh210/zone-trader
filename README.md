@@ -22,6 +22,51 @@ Rules: **har mahine SIP** · naya paisa jo ETF 20% se peeche ho usme · **rebala
 Timing ("kab ghuse/nikle") ne return kam kiya; girawat mein double SIP se sirf ~0.1%/saal ka fark.
 Nasdaq/Gold ki 2012–26 ki tezi is result mein shaamil hai — future mein kam ho sakta hai. Financial advice nahi.
 
+## v12 (Dec 2026): multi-alpha portfolio, sector cap, aur ek galti ka sudhaar
+**Test kaise:** point-in-time universe (har din usi waqt ke top-500 liquid stocks, 1,269 stocks kabhi na kabhi), bonus/split
+fix ke saath, ₹1 lakh, roz ka mark-to-market (Sharpe/Sortino/girawat asli roz ke utaar-chadhav se), charges + DP har trade par.
+Har strategy ka apna paisa (sleeve) — ek rupaya do jagah kharch nahi ho sakta (code assert karta hai).
+
+**Ek trade-order (AI score se):**
+
+| Portfolio | Period | CAGR | Sharpe | Sortino | Max DD | Calmar | Sabse bura saal |
+|---|---|---|---|---|---|---|---|
+| Zones (sirf rules) | 2016–22 | 6.4% | 0.54 | 0.73 | −21.8% | 0.29 | −14.8% |
+| Zones (sirf rules) | 2023–26 unseen | 0.8% | 0.13 | 0.15 | −23.5% | 0.03 | −10.4% |
+| **Zones + AI gate** | 2016–22 | 7.6% | 0.66 | 0.95 | −18.0% | 0.42 | −2.4% |
+| **Zones + AI gate** | 2023–26 unseen | 6.6% | 0.61 | 0.89 | −22.8% | 0.29 | −5.6% |
+| Momentum (top 10, 12-1M) | 2016–22 | 18.3% | 0.74 | 1.01 | **−63.9%** | 0.29 | −24.2% |
+| Momentum (top 10, 12-1M) | 2023–26 unseen | 25.9% | 0.92 | 1.21 | **−51.6%** | 0.50 | −27.9% |
+| 52-week breakout | 2016–22 | −4.5% | −0.19 | −0.23 | −51.8% | — | −29.4% ❌ |
+| 52-week breakout | 2023–26 unseen | −7.3% | −0.28 | −0.30 | −46.2% | — | −24.8% ❌ |
+| Blend 33/33/33 | 2016–22 | 7.4% | 0.51 | 0.66 | −47.2% | 0.16 | −21.3% ❌ |
+| Blend 30 zones/40 mom/30 bo | 2023–26 unseen | 12.5% | 0.69 | 0.85 | −37.9% | 0.33 | −15.7% ❌ |
+| **50 zones / 50 momentum** | 2016–22 | 14.2% | 0.79 | 1.05 | −46.5% | 0.31 | −16.3% |
+| **50 zones / 50 momentum** | 2023–26 unseen | 18.4% | 0.90 | 1.21 | −37.3% | 0.49 | −17.7% |
+
+**12 alag trade-order par median** (5-stock portfolio kismat par bahut chalta hai):
+zones+AI 6.5% (2016–22) / 11.1% (2023–26), girawat ~−18 to −24% · 50/50 zones+momentum **12.2% / 18.3%**, Sharpe 0.70 / 0.92,
+girawat **−38 to −49%**.
+**Correlation (roz ke returns):** zones–momentum 0.51, zones–breakout 0.27–0.30, momentum–breakout 0.45 — kuch diversification
+hai, lekin 2020 jaise crash mein sab saath girte hain.
+
+**Nateeja:**
+- **Breakout portfolio ❌**: per-trade +0.10/+0.17R dikhta tha, lekin 5–20 slots ke portfolio mein random order par −14% se
+  +11%/saal — median ~0. Jo trades slot mein aate hain woh average se kharab nikle. Blend mein nahi rakha.
+- **50/50 zones + momentum**: return zones-akele se ~2x, Sharpe lagbhag same, **girawat 2x (−37 to −48%)**. Default 50%
+  momentum slider waisa hi hai — jitni girawat seh sakte ho utna momentum rakho.
+- **Size multiplier 0.5/1/1.5x → OFF (default)**: v11 mein maine "dono periods mein top-third ~2x" likha tha — usme ek
+  chhoti galti thi (har saal ke thirds usi saal ke scores se bane = thoda future dekhna). Sahi walk-forward (har saal ke model
+  ke apne cut-points, bilkul live jaisa): 2016–22 mein teeno buckets same (+0.127 / +0.128 / +0.142R), sirf 2023–26 mein
+  fark. Rule ke hisaab se → band. Settings mein `use_ai_size` se on kar sakte ho.
+- **Size cut-points OOS se banana (review ka sujhaav) ❌**: har saal ke model ka score-scale alag hota hai — OOS cut-points se
+  kabhi 4%, kabhi 66% trades pass hote. Isliye same-model cut-points hi sahi.
+- **Sector cap**: code hai (backtest + aaj ka plan, `max_sector_pct`), aur plan tab mein sector-wise breakdown + 30% warning.
+  **Test nahi ho paya** — purane saalon ka sector data nahi hai. Isliye default OFF.
+- **Splits**: Yahoo ka data pehle se split-adjusted hai → us par andaaza (ratio-gap) band. Dhan data par Yahoo ki asli
+  split list lagti hai; sirf jab woh na mile tab ratio-gap andaaza. Apni CSV par andaaza chalta hai.
+- Chhote fixes: per-thread HTTP session, Dhan master + data cache atomic write, size_col NaN/0 guard, ticker de-dupe helper.
+
 ## v11 (Dec 2026): dusre review ke fixes + "quant desk" upgrades — test karke
 **Bugs theek kiye:** ETF price 0 hone par plan ka infinite loop · logistic model mein NaN crash (median imputer) aur
 70/30 split mein purge · `RELIANCE` + `RELIANCE.NS` dono hon to ek hi baar scan · Dhan: shared HTTP session (429/5xx par
@@ -42,12 +87,12 @@ Asli crash/demerger (ADANIENT 2015, VEDL 2026...) waise hi rehte hain.
 | Sirf rules | 2023–26 (unseen) | 2.5% | 0.27 | −26.4% | 62% | −1.0 – 6.0% |
 | **AI gate** | 2016–22 | 11.5% | 1.00 | −14.6% | 65% | 9.2 – 14.6% |
 | **AI gate** | 2023–26 (unseen) | 9.7% | 0.92 | −16.0% | 65% | 5.6 – 12.8% |
-| **AI gate + size 0.5/1/1.5x (default)** | 2016–22 | 12.3% | 1.06 | −13.8% | 65% | 9.8 – 15.7% |
-| **AI gate + size 0.5/1/1.5x (default)** | 2023–26 (unseen) | 9.1% | 0.90 | −13.3% | 65% | 5.3 – 12.2% |
+| AI gate + size 0.5/1/1.5x (v12: OFF, upar dekho) | 2016–22 | 12.3% | 1.06 | −13.8% | 65% | 9.8 – 15.7% |
+| AI gate + size 0.5/1/1.5x (v12: OFF) | 2023–26 (unseen) | 9.1% | 0.90 | −13.3% | 65% | 5.3 – 12.2% |
 | + drawdown 10% par size aadha | 2023–26 | 7.9% | 0.84 | −13.6% | 65% | ❌ nahi lagaya |
 
 Per-trade (R): AI-picked unseen 2023–26 longs **65.3% jeet, +0.200R** (rules 62.0%, +0.116R). AI score ke top-third
-setups ka avg R bottom-third se ~2x — 2013–22 aur 2023–26 dono mein — isliye size multiplier (thoda fayda, girawat kam).
+setups ka avg R bottom-third se ~2x — ⚠️ v12 mein sahi walk-forward se check kiya: ye sirf 2023–26 mein sach hai, 2016–22 mein nahi.
 
 **Test kiye, nahi lagaye:** market breadth (% stocks 50-DMA ke upar) AI feature — 2013–22 par koi fayda nahi (+0.131 →
 +0.130R), sirf 2023–26 par → ❌ (kismat ho sakti hai) · drawdown-cut sizing ❌ · probability calibration: AI gate
