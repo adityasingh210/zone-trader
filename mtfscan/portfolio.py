@@ -44,7 +44,8 @@ def simulate_portfolio(trades: pd.DataFrame, capital: float, risk_pct: float, ma
         risk_ps = abs(r["fill"] - r["stop_loss"])
         if risk_ps <= 0:
             continue
-        rp = risk_pct * (float(r[size_col]) if size_col else 1.0)
+        m = float(r[size_col]) if size_col else 1.0
+        rp = risk_pct * (m if m == m and m > 0 else 1.0)       # NaN / 0 / negative -> normal size
         if dd_cut_pct and equity < peak * (1 - dd_cut_pct / 100):
             rp *= dd_scale
         q = min(math.floor(equity * rp / 100 / risk_ps),

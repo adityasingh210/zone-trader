@@ -22,24 +22,23 @@ from .data import clean
 NSE_GITHUB = "https://raw.githubusercontent.com/BennyThadikaran/eod2_data/main/daily/{}.csv"
 
 
-_session, _session_lock = None, threading.Lock()
+_local = threading.local()
 
 
 def _http():
-    """One shared HTTP session (connection reuse) that retries 429 / 5xx with backoff."""
-    global _session
-    with _session_lock:
-        if _session is None:
-            import requests
-            from requests.adapters import HTTPAdapter
-            from urllib3.util.retry import Retry
+    """One HTTP session PER THREAD (requests.Session isn't guaranteed thread-safe), retrying 429 / 5xx with backoff."""
+    s = getattr(_local, "session", None)
+    if s is None:
+        import requests
+        from requests.adapters import HTTPAdapter
+        from urllib3.util.retry import Retry
 
-            s = requests.Session()
-            retry = Retry(total=3, backoff_factor=1.0, status_forcelist=(429, 500, 502, 503, 504),
-                          allowed_methods=frozenset({"GET", "POST"}))
-            s.mount("https://", HTTPAdapter(max_retries=retry, pool_maxsize=10))
-            _session = s
-        return _session
+        s = requests.Session()
+        retry = Retry(total=3, backoff_factor=1.0, status_forcelist=(429, 500, 502, 503, 504),
+                      allowed_methods=frozenset({"GET", "POST"}))
+        s.mount("https://", HTTPAdapter(max_retries=retry))
+        _local.session = s
+    return s
 
 
 def _get(url, **kw):
@@ -104,7 +103,9 @@ def _load_master(cache_dir="data_cache"):
     else:
         text = _get(_MASTER).text
         p.parent.mkdir(exist_ok=True)
-        p.write_text(text, encoding="utf-8")
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, p)                 # atomic: other threads/processes never see half a file
     m = pd.read_csv(io.StringIO(text), low_memory=False)
     m = m[(m["SEM_EXM_EXCH_ID"] == "NSE") & (m["SEM_SEGMENT"] == "E")]
     if "SEM_SERIES" in m:
@@ -132,7 +133,12 @@ def fetch_dhan_daily(ticker, years=10):
             "toDate": end.strftime("%Y-%m-%d")}
     df = _dhan_post("/charts/historical", body)
     df.index = df.index.tz_localize(None).normalize()
-    return clean(df)
+    from .data import apply_splits, yahoo_splits
+
+    sp = yahoo_splits(ticker if ticker.endswith(".NS") else ticker + ".NS")
+    if len(sp):                              # real corporate actions known -> use them, no guessing
+        return apply_splits(clean(df, fix_splits=False), sp)
+    return clean(df)                         # fallback: ratio-gap check
 
 
 def fetch_dhan_intraday(ticker, interval=15, days=85):

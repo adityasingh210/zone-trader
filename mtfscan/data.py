@@ -7,6 +7,7 @@ Timestamp convention (important for "no peeking into the future"):
              so "bar label < decision time" means the candle had fully closed.
 """
 import datetime as dt
+import os
 import time
 from pathlib import Path
 
@@ -56,7 +57,26 @@ def fix_unadjusted_splits(df: pd.DataFrame, min_drop=0.30, tol=0.03) -> pd.DataF
     return df
 
 
-def clean(df: pd.DataFrame) -> pd.DataFrame:
+def apply_splits(df: pd.DataFrame, splits: pd.Series) -> pd.DataFrame:
+    """Adjust with REAL corporate actions (e.g. Yahoo's split list: date -> ratio, 2.0 = 1:1 bonus / 1:2 split).
+    Prices before the ex-date are divided by the ratio, share volumes multiplied."""
+    if splits is None or len(splits) == 0:
+        return df
+    df = df.astype({k: float for k in df.columns if k in ("Open", "High", "Low", "Close", "Volume", "Delivery")})
+    for d, r in splits.items():
+        r = float(r)
+        if r <= 0 or r == 1:
+            continue
+        before = df.index < pd.Timestamp(d).tz_localize(None) if getattr(pd.Timestamp(d), "tz", None) else df.index < pd.Timestamp(d)
+        for k in ("Open", "High", "Low", "Close"):
+            df.loc[before, k] /= r
+        for k in ("Volume", "Delivery"):          # Delivery here = delivered QUANTITY (NSE DLV_QTY), not a %
+            if k in df:
+                df.loc[before, k] *= r
+    return df
+
+
+def clean(df: pd.DataFrame, fix_splits: bool = True) -> pd.DataFrame:
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
     if "DLV_QTY" in df.columns:
@@ -75,7 +95,7 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     df = df[~df.index.duplicated(keep="last")]
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
     df = df[(df["High"] >= df["Low"]) & (df["Close"] > 0)]
-    if len(df) > 1 and (df.index == df.index.normalize()).all():      # daily bars only
+    if fix_splits and len(df) > 1 and (df.index == df.index.normalize()).all():      # daily bars only
         df = fix_unadjusted_splits(df)
     return df
 
@@ -127,10 +147,25 @@ def _yahoo(ticker, period, interval):
 
     # auto_adjust=False: prices stay as traded (split-adjusted only). Dividend-adjusted prices would put
     # entry/SL levels a little away from the real price you'd place an order at.
-    df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=False)
+    df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=False, actions=True)
     if df is None or df.empty:
         raise ValueError(f"No {interval} data for {ticker}")
-    return clean(df)
+    # Yahoo already adjusts prices for splits/bonuses using its corporate-action list -> no guessing needed
+    return clean(df, fix_splits=False)
+
+
+def yahoo_splits(ticker) -> pd.Series:
+    """Real split/bonus list from Yahoo (date -> ratio). Empty on any error."""
+    try:
+        import yfinance as yf
+
+        s = yf.Ticker(ticker).splits
+        if s is not None and len(s):
+            s.index = pd.to_datetime(s.index).tz_localize(None) if s.index.tz is not None else pd.to_datetime(s.index)
+            return s[s > 0]
+    except Exception:
+        pass
+    return pd.Series(dtype=float)
 
 
 def _cached(ticker, tag, max_age_s, loader, cache_dir="data_cache", refresh=False):
@@ -138,9 +173,11 @@ def _cached(ticker, tag, max_age_s, loader, cache_dir="data_cache", refresh=Fals
     d.mkdir(exist_ok=True)
     p = d / f"{ticker}.{tag}.csv"
     if p.exists() and not refresh and time.time() - p.stat().st_mtime < max_age_s:
-        return load_csv(p)
+        return load_csv(p, fix_splits=False)          # saved already adjusted
     df = loader()
-    df.rename_axis("Date").to_csv(p)
+    tmp = p.with_suffix(".tmp")
+    df.rename_axis("Date").to_csv(tmp)
+    os.replace(tmp, p)                                 # atomic: a crash mid-write can't leave half a file
     return df
 
 
@@ -173,10 +210,11 @@ def fetch_intraday(ticker, refresh=False) -> dict:
     return {k: v[v.index <= now] for k, v in out.items()}      # drop the candle still forming
 
 
-def load_csv(path) -> pd.DataFrame:
+def load_csv(path, fix_splits=True) -> pd.DataFrame:
+    """Your own CSVs / research data: unknown source, so the split-gap check runs (fix_splits=True)."""
     df = pd.read_csv(path)
     date_col = next(c for c in df.columns if c.lower() in ("date", "datetime", "timestamp"))
-    return clean(df.set_index(date_col))
+    return clean(df.set_index(date_col), fix_splits=fix_splits)
 
 
 def find_csv(csv_dir, ticker: str):

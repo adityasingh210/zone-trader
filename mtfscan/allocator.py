@@ -36,8 +36,21 @@ def _position(d, capital, budget, cfg, risk_pct):
         "max_loss_pct": round((q * p["risk"] + cfg.dp_charge) / capital * 100, 1),
         "max_profit": round(q * abs(p["target"] - p["entry"]) - cfg.dp_charge),
         "expected_rs": round(exp, 1), "hold": p.get("hold"), "reasons": p["reasons"], "explain": d["explain"],
-        "size_mult": p.get("size_mult", 1.0), "fund": d.get("fund"), "confidence": d.get("confidence"), "live_price": d.get("live_price"),
+        "size_mult": p.get("size_mult", 1.0), "sector": _sector(d), "fund": d.get("fund"), "confidence": d.get("confidence"), "live_price": d.get("live_price"),
     }
+
+
+def _sector(d):
+    f = d.get("fund")
+    return ((f.metrics or {}).get("sector") if f is not None else None) or "Unknown"
+
+
+def _sector_ok(pos, chosen, capital, cfg):
+    cap = getattr(cfg, "max_sector_pct", 0.0)
+    if not cap or pos["sector"] == "Unknown":
+        return True
+    used = sum(x["amount"] for x in chosen if x["sector"] == pos["sector"])
+    return used + pos["amount"] <= cap * capital + 1e-9
 
 
 def _best(cands, capital, cfg, risk_pct):
@@ -46,7 +59,7 @@ def _best(cands, capital, cfg, risk_pct):
         chosen = []
         for d in cands:
             pos = _position(d, capital, capital / k, cfg, risk_pct)
-            if pos and pos["expected_rs"] > 0:
+            if pos and pos["expected_rs"] > 0 and _sector_ok(pos, chosen, capital, cfg):
                 chosen.append(pos)
             if len(chosen) == k:
                 break

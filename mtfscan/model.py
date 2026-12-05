@@ -78,7 +78,7 @@ class WinModel:
         df["year"] = pd.to_datetime(df["date"]).dt.year
         years = sorted(df["year"].unique())
         X = lambda d: d[FEATURES].astype(float)
-        df["p_oos"], df["pick_oos"] = np.nan, False
+        df["p_oos"], df["pick_oos"], df["size_oos"] = np.nan, False, 1.0
         sides = df["direction"].isin([1, -1] if getattr(cfg, "allow_short_trades", False) else [1])
         rows = []
         for y in years[3:]:
@@ -92,6 +92,10 @@ class WinModel:
             p = m.predict_proba(X(te))[:, 1]
             df.loc[te.index, "p_oos"] = p
             df.loc[te.index, "pick_oos"] = p >= te["direction"].map(th).fillna(0.5).to_numpy()
+            cuts = self._size_cuts(m, tr, th)          # same rule as live: cut-points from THIS fold's model
+            dirs = te["direction"].to_numpy()
+            c1 = np.array([cuts.get(d, (-1, 2))[0] for d in dirs]); c2 = np.array([cuts.get(d, (-1, 2))[1] for d in dirs])
+            df.loc[te.index, "size_oos"] = np.where(p < c1, 0.5, np.where(p >= c2, 1.5, 1.0))
             R = df.loc[te.index][df.loc[te.index, "passes_rules"] & sides.loc[te.index]]
             P = R[R["pick_oos"]]
             rows.append({"year": int(y), "rules_n": len(R), "rules_win": R["win"].mean() * 100, "rules_r": R["r"].mean(),
@@ -100,15 +104,8 @@ class WinModel:
         self.picked_oos = df[df["passes_rules"] & df["pick_oos"] & sides]
         self.gbm = _gbm().fit(X(df), df["win"])
         self.threshold = self._side_thresholds(self.gbm, df)
-        # size multiplier: thirds of the AI score among setups the gate would take.
-        # Walk-forward test (500 stocks): top third avg R about 2x the bottom third, in 2013-22 AND 2023-26.
-        for d in (1, -1):
-            rp = df[df["passes_rules"] & (df["direction"] == d)]
-            if len(rp) >= 90:
-                p = self.gbm.predict_proba(X(rp))[:, 1]
-                p = p[p >= self.threshold[d]]
-                if len(p) >= 30:
-                    self.size_cuts[d] = (float(np.quantile(p, 1 / 3)), float(np.quantile(p, 2 / 3)))
+        # size multiplier: thirds of the AI score among setups the gate would take
+        self.size_cuts = self._size_cuts(self.gbm, df, self.threshold)
         if rows:
             yr = pd.DataFrame(rows)
             P = self.picked_oos
@@ -119,6 +116,19 @@ class WinModel:
                 "gate_avg_r": round(float(P["r"].mean()), 3) if len(P) else None,
                 "gate_trades": int(len(P)),
             })
+
+    @staticmethod
+    def _size_cuts(m, tr, th):
+        """1/3 and 2/3 points of the model's score among rule-passing setups above the gate threshold."""
+        cuts = {}
+        for d in (1, -1):
+            rp = tr[tr["passes_rules"] & (tr["direction"] == d)]
+            if len(rp) >= 90:
+                p = m.predict_proba(rp[FEATURES].astype(float))[:, 1]
+                p = p[p >= th.get(d, 0.5)]
+                if len(p) >= 30:
+                    cuts[d] = (float(np.quantile(p, 1 / 3)), float(np.quantile(p, 2 / 3)))
+        return cuts
 
     @staticmethod
     def _side_thresholds(m, tr):

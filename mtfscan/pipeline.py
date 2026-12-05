@@ -27,6 +27,11 @@ def read_watchlist(path):
     return [s for s in (l.split("#")[0].strip() for l in Path(path).read_text().splitlines()) if s]
 
 
+def unique_tickers(symbols):
+    """Normalise and de-duplicate, keeping order: RELIANCE and RELIANCE.NS -> scanned once."""
+    return list(dict.fromkeys(normalize_ticker(s) for s in symbols if str(s).strip()))
+
+
 def run(opts=None, log=print, progress=None, **kw):
     a = SimpleNamespace(**{**DEFAULTS, **(vars(opts) if opts else {}), **kw})
     cfg = make_settings(a.mode, use_tuned=not a.ignore_tuned)
@@ -65,7 +70,7 @@ def run(opts=None, log=print, progress=None, **kw):
     syms = list(dict.fromkeys(symbols))
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
-    tick = list(dict.fromkeys(normalize_ticker(r) for r in syms))     # RELIANCE and RELIANCE.NS -> once
+    tick = unique_tickers(syms)
     loaded, done = {}, 0
     with ThreadPoolExecutor(max_workers=1 if a.csv_dir else 6) as ex:      # downloads in parallel (I/O bound)
         futs = {ex.submit(load_with_checks, t, cfg, a.source, a.csv_dir, a.refresh): t for t in tick}
