@@ -17,7 +17,7 @@ import pandas as pd
 from .setups import Market
 
 
-def simulate(o, h, l, c, f, d, entry, sl, tgt, last, be_r=0.0, part_r=0.0, part_frac=0.5):
+def simulate(o, h, l, c, f, d, entry, sl, tgt, last, be_r=0.0, part_r=0.0, part_frac=0.5, atr=None, trail_k=0.0):
     """Fill at bar f (limit at entry), then walk to `last`.
     Optional trade management (changes take effect from the NEXT candle - conservative):
       be_r   : once price moves be_r x risk in our favour, stop-loss moves to entry (breakeven)
@@ -25,7 +25,7 @@ def simulate(o, h, l, c, f, d, entry, sl, tgt, last, be_r=0.0, part_r=0.0, part_
                and move the stop on the rest to entry
     Returns (fill, effective_exit_px, outcome, j_exit). outcome None = time exit at close of `last`."""
     fill = min(o[f], entry) if d == 1 else max(o[f], entry)
-    risk = abs(entry - sl)
+    risk = abs(entry - sl) or 1e-9
     cur_sl, booked, booked_px, moved = sl, 0.0, 0.0, False
     blend = lambda px: booked * booked_px + (1 - booked) * px
     for j in range(f, last + 1):
@@ -46,6 +46,9 @@ def simulate(o, h, l, c, f, d, entry, sl, tgt, last, be_r=0.0, part_r=0.0, part_
                 cur_sl, moved = fill, True
             elif be_r and not moved and fav >= be_r:
                 cur_sl, moved = fill, True
+            if trail_k and moved and atr is not None:      # trail the rest: k x ATR behind the best price
+                trail = (h[j] - trail_k * atr[j]) if d == 1 else (l[j] + trail_k * atr[j])
+                cur_sl = max(cur_sl, trail) if d == 1 else min(cur_sl, trail)
     return fill, blend(c[last]), None, last
 
 
@@ -59,6 +62,12 @@ def backtest_market(mkt: Market) -> list:
     if cfg.intraday:                       # last bar index of each session
         last_of_day = pd.Series(np.arange(n)).groupby(day).transform("max").to_numpy()
     trades = []
+    trail_k = getattr(cfg, "trail_atr", 0.0)
+    atr = None
+    if trail_k:
+        pc = np.roll(c, 1); pc[0] = c[0]
+        tr_ = np.maximum(h - l, np.maximum(abs(h - pc), abs(l - pc)))
+        atr = pd.Series(tr_).ewm(alpha=1 / 14, adjust=False).mean().to_numpy()
 
     for tf in cfg.entry_timeframes:
         for z in mkt.zones[tf]:
@@ -82,8 +91,12 @@ def backtest_market(mkt: Market) -> list:
             if s is None:
                 continue
             entry, sl, tgt = s["entry"], s["stop_loss"], s["target"]
+            if s["risk"] <= 0:
+                continue
+            if (d == 1 and o[f] <= sl) or (d == -1 and o[f] >= sl):
+                continue          # opened beyond the stop-loss: zone already broken, live scan drops these too
             fill, exit_px, outcome, j_exit = simulate(o, h, l, c, f, d, entry, sl, tgt, last,
-                                                     cfg.be_trigger_r, cfg.partial_r, cfg.partial_frac)
+                                                     cfg.be_trigger_r, cfg.partial_r, cfg.partial_frac, atr, trail_k)
             if outcome is None:
                 outcome = "SQUAREOFF" if (cfg.intraday and last == last_of_day[f]) else "TIME"
 

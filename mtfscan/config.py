@@ -65,6 +65,7 @@ class Settings:
     bar_minutes: int = None
     no_entry_after: str = "14:45"       # intraday: no new trades after this time
     allow_short_trades: bool = False    # swing delivery cannot short overnight
+    trail_atr: float = 0.0              # >0: after partial/breakeven, trail stop k x ATR behind best price
 
     # ---------------- Trade plan ----------------
     sl_buffer_atr: float = 0.25         # SL = distal line -/+ 0.25 x ATR
@@ -128,7 +129,7 @@ def make_settings(profile: str = "swing", tuned_file="tuned_params.json", use_tu
 
 
 STYLES = {
-    # tested on 500 NSE stocks: ~61-63% of trades end in profit, avg +0.11..+0.18R (2023-26 unseen)
+    # tested on 500 NSE stocks, unseen 2023-26 longs: rules 62% win +0.11R; with AI gate 65% win, +0.195R
     "highwin": dict(partial_r=0.75, partial_frac=0.5, max_target_rr=2.0, min_rr=1.0, min_sl_atr=2.0, use_ai_gate=True,
                     min_expectancy_r=0.05),
     # ~29% wins but bigger winners, avg +0.20R

@@ -77,26 +77,27 @@ class WinModel:
         years = sorted(df["year"].unique())
         X = lambda d: d[FEATURES].astype(float)
         df["p_oos"], df["pick_oos"] = np.nan, False
+        sides = df["direction"].isin([1, -1] if getattr(cfg, "allow_short_trades", False) else [1])
         rows = []
         for y in years[3:]:
-            tr, te = df[df["year"] < y], df[df["year"] == y]
+            # purge: train only on trades whose RESULT was known before year y started
+            tr = df[pd.to_datetime(df["exit_date"]) < pd.Timestamp(year=int(y), month=1, day=1)]
+            te = df[df["year"] == y]
             if len(tr) < 1000 or tr["win"].nunique() < 2 or te.empty:
                 continue
             m = _gbm().fit(X(tr), tr["win"])
-            rp = tr[tr["passes_rules"]]
-            th = float(np.median(m.predict_proba(X(rp))[:, 1])) if len(rp) else 0.5
+            th = self._side_thresholds(m, tr)
             p = m.predict_proba(X(te))[:, 1]
             df.loc[te.index, "p_oos"] = p
-            df.loc[te.index, "pick_oos"] = p >= th
-            R = df.loc[te.index][df.loc[te.index, "passes_rules"]]
+            df.loc[te.index, "pick_oos"] = p >= te["direction"].map(th).fillna(0.5).to_numpy()
+            R = df.loc[te.index][df.loc[te.index, "passes_rules"] & sides.loc[te.index]]
             P = R[R["pick_oos"]]
             rows.append({"year": int(y), "rules_n": len(R), "rules_win": R["win"].mean() * 100, "rules_r": R["r"].mean(),
                          "ai_n": len(P), "ai_win": P["win"].mean() * 100 if len(P) else np.nan,
                          "ai_r": P["r"].mean() if len(P) else np.nan})
-        self.picked_oos = df[df["passes_rules"] & df["pick_oos"]]
+        self.picked_oos = df[df["passes_rules"] & df["pick_oos"] & sides]
         self.gbm = _gbm().fit(X(df), df["win"])
-        rp = df[df["passes_rules"]]
-        self.threshold = float(np.median(self.gbm.predict_proba(X(rp))[:, 1])) if len(rp) else 0.5
+        self.threshold = self._side_thresholds(self.gbm, df)
         if rows:
             yr = pd.DataFrame(rows)
             P = self.picked_oos
@@ -108,11 +109,22 @@ class WinModel:
                 "gate_trades": int(len(P)),
             })
 
+    @staticmethod
+    def _side_thresholds(m, tr):
+        """Median AI score of rule-passing trades, separately for longs and shorts.
+        (One shared threshold let weak longs through, because shorts score lower overall.)"""
+        th = {}
+        for d in (1, -1):
+            rp = tr[tr["passes_rules"] & (tr["direction"] == d)]
+            th[d] = float(np.median(m.predict_proba(rp[FEATURES].astype(float))[:, 1])) if len(rp) else 0.5
+        return th
+
     def gate_ok(self, feats):
         if self.gbm is None:
             return True
         x = pd.DataFrame([[float(feats[f]) for f in FEATURES]], columns=FEATURES)
-        return float(self.gbm.predict_proba(x)[0, 1]) >= self.threshold
+        th = self.threshold.get(int(feats["direction"]), 0.5) if isinstance(self.threshold, dict) else self.threshold
+        return float(self.gbm.predict_proba(x)[0, 1]) >= th
 
     def gate_prob(self, feats):
         if self.gbm is None:

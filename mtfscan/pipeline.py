@@ -63,12 +63,26 @@ def run(opts=None, log=print, progress=None, **kw):
     markets = []
     log(f"[{cfg.profile}] Loading data and finding zones...")
     syms = list(dict.fromkeys(symbols))
-    for i, raw in enumerate(syms):
-        t = normalize_ticker(raw)
-        if progress:
-            progress(i / len(syms), f"Data: {t}")
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    tick = [normalize_ticker(r) for r in syms]
+    loaded, done = {}, 0
+    with ThreadPoolExecutor(max_workers=1 if a.csv_dir else 6) as ex:      # downloads in parallel (I/O bound)
+        futs = {ex.submit(load_with_checks, t, cfg, a.source, a.csv_dir, a.refresh): t for t in tick}
+        for fu in as_completed(futs):
+            t = futs[fu]
+            try:
+                loaded[t] = fu.result()
+            except Exception as e:
+                loaded[t] = e
+            done += 1
+            if progress:
+                progress(0.6 * done / len(tick), f"Data: {t} ({done}/{len(tick)})")
+    for i, t in enumerate(tick):
         try:
-            tfs, ok, notes, live = load_with_checks(t, cfg, a.source, a.csv_dir, a.refresh)
+            if isinstance(loaded[t], Exception):
+                raise loaded[t]
+            tfs, ok, notes, live = loaded[t]
             if len(tfs[cfg.tfs[0]]) < 300:
                 raise ValueError(f"only {len(tfs[cfg.tfs[0]])} {cfg.tfs[0]} bars, need 300+")
             m = Market(t, tfs, cfg, index)
@@ -79,6 +93,8 @@ def run(opts=None, log=print, progress=None, **kw):
         except Exception as e:
             res["errors"].append(f"{t}: {e}")
             log(f"  ! {t}: {e}")
+        if progress and i % 25 == 0:
+            progress(0.6 + 0.1 * i / len(tick), f"Zones: {t}")
     if not markets:
         raise RuntimeError("No data loaded.")
     res["markets"] = markets
@@ -104,7 +120,7 @@ def run(opts=None, log=print, progress=None, **kw):
 
     # 2) backtest
     if progress:
-        progress(0.9, "Backtest chal raha hai...")
+        progress(0.72, "Backtest chal raha hai...")
     log(f"Backtesting {len(markets)} stocks...")
     trades = pd.DataFrame([tr for m in markets for tr in backtest_market(m)])
     passed = trades[trades["passes_rules"]] if not trades.empty else trades
@@ -116,7 +132,9 @@ def run(opts=None, log=print, progress=None, **kw):
                 stats[side] = s
     res.update(trades=trades, stats=stats)
 
-    # 3) AI model (experimental)
+    # 3) AI model
+    if progress:
+        progress(0.82, "AI model train ho raha hai...")
     res["model"] = model = WinModel().fit(trades, cfg) if not trades.empty else None
 
     # 4) fundamentals
@@ -126,21 +144,27 @@ def run(opts=None, log=print, progress=None, **kw):
         log("Checking fundamentals...")
         ov_path = a.fundamentals_csv or (Path(a.csv_dir) / "fundamentals.csv" if a.csv_dir else None)
         override = load_override(ov_path)
-        for m in markets:
-            if m.ticker.startswith("^"):
-                continue
-            base = m.ticker.replace(".NS", "").replace(".BO", "")
-            ov = override.get(m.ticker) or override.get(base) or {}
-            metrics, src = {}, "yahoo"
-            if not a.csv_dir:
+        if progress:
+            progress(0.88, "Fundamentals...")
+        need = [m.ticker for m in markets if not m.ticker.startswith("^")]
+        fetched = {}
+        if not a.csv_dir:
+            def _f(t):
                 try:
-                    metrics = fetch_fundamentals(m.ticker, refresh=a.refresh)
+                    return fetch_fundamentals(t, refresh=a.refresh)
                 except Exception as e:
-                    log(f"  ! fundamentals {m.ticker}: {e}")
+                    log(f"  ! fundamentals {t}: {e}")
+                    return {}
+            with ThreadPoolExecutor(max_workers=6) as ex:
+                fetched = dict(zip(need, ex.map(_f, need)))
+        for t in need:
+            base = t.replace(".NS", "").replace(".BO", "")
+            ov = override.get(t) or override.get(base) or {}
+            metrics, src = dict(fetched.get(t) or {}), "yahoo"
             if ov:
                 metrics.update({k: v for k, v in ov.items() if v is not None})
                 src = "your CSV" if len(ov) >= len(metrics) else "yahoo + your CSV"
-            funds[m.ticker] = eval_fund(m.ticker, metrics, src)
+            funds[t] = eval_fund(t, metrics, src)
     res["funds"] = funds
 
     # 5) decisions + plan

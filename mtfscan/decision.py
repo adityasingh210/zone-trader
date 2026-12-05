@@ -50,7 +50,7 @@ def evaluate_live(mkt: Market, model, trades: pd.DataFrame) -> list:
             else:
                 t_eval = t
             s = mkt.setup(z, t_eval)
-            if s is None or s["dist_pct"] > cfg.max_distance_pct:
+            if s is None or s["risk"] <= 0 or s["dist_pct"] > cfg.max_distance_pct:
                 continue
             d = s["direction"]
             p_ai = model.predict(s["features"]) if model else None
@@ -75,6 +75,9 @@ def evaluate_live(mkt: Market, model, trades: pd.DataFrame) -> list:
                 s["dist_pct"] = round(max(0.0, d * (px - s["entry"]) / px * 100), 2)
                 s["price"] = round(px, 2)
             touching = (last_low <= s["entry"]) if d == 1 else (last_high >= s["entry"])
+            now_px = live["price"] if live else float(mkt.base["Close"].iloc[-1])
+            if touching and d * (now_px - s["entry"]) > 0.25 * s["risk"]:
+                touching = False         # touched earlier today but already ran away: don't chase, use a limit order
             status = "IN ZONE" if touching else "NEAR" if s["dist_pct"] <= cfg.near_pct else "WAIT"
             qty = 0
             if d == 1 or cfg.allow_short_trades:
@@ -97,6 +100,10 @@ def evaluate_live(mkt: Market, model, trades: pd.DataFrame) -> list:
     return plans
 
 
+def _n(x):
+    return 0 if x is None else x
+
+
 def _good(p, cfg):
     return (p["passes_rules"] and p["probability"] is not None and p["probability"] >= cfg.min_probability
             and p["expectancy_r"] is not None and p["expectancy_r"] >= cfg.min_expectancy_r)
@@ -104,7 +111,7 @@ def _good(p, cfg):
 
 def decide(mkt: Market, plans: list, fund=None) -> dict:
     cfg = mkt.cfg
-    rank = lambda p: (_good(p, cfg), {"IN ZONE": 2, "NEAR": 1, "WAIT": 0}[p["status"]], p["expectancy_r"] or -9)
+    rank = lambda p: (_good(p, cfg), {"IN ZONE": 2, "NEAR": 1, "WAIT": 0}[p["status"]], -9 if p["expectancy_r"] is None else p["expectancy_r"])
     longs = sorted([p for p in plans if p["direction"] == 1], key=rank, reverse=True)
     shorts = sorted([p for p in plans if p["direction"] == -1], key=rank, reverse=True)
     bl = longs[0] if longs else None
@@ -118,7 +125,7 @@ def decide(mkt: Market, plans: list, fund=None) -> dict:
 
     good_l = bl is not None and _good(bl, cfg)
     good_s = bs is not None and _good(bs, cfg)
-    if cfg.allow_short_trades and good_s and (not good_l or (bs["expectancy_r"] or 0) > (bl["expectancy_r"] or 0)):
+    if cfg.allow_short_trades and good_s and (not good_l or _n(bs["expectancy_r"]) > _n(bl["expectancy_r"])):
         sig = {"IN ZONE": "SHORT NOW", "NEAR": "SHORT LIMIT", "WAIT": "WAIT FOR PRICE"}[bs["status"]]
         plan = bs
     elif good_l:

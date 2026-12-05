@@ -73,7 +73,7 @@ def make_chart(mkt, dec: dict, path):
     fig.write_html(str(path), include_plotlyjs="cdn")
 
 
-def equity_chart(trades: pd.DataFrame, path):
+def equity_chart(trades: pd.DataFrame, path=None):
     fig = go.Figure()
     for side, col in (("LONG", "#0a7d32"), ("SHORT", "#c62828")):
         t = trades[(trades["side"] == side) & trades["passes_rules"]].sort_values("exit_date")
@@ -82,7 +82,9 @@ def equity_chart(trades: pd.DataFrame, path):
                                      line=dict(color=col)))
     fig.update_layout(title="Backtest: cumulative profit in R (1R = risk per trade)", template="plotly_white",
                       yaxis_title="Total R", height=500)
-    fig.write_html(str(path), include_plotlyjs="cdn")
+    if path:
+        fig.write_html(str(path), include_plotlyjs="cdn", encoding="utf-8")
+    return fig
 
 
 def advanced_fig(mkt, dec, pos=None, bars=None):

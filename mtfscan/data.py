@@ -35,8 +35,10 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     df = df[COLS + (["Delivery"] if "Delivery" in df.columns else [])].copy()
     df.index = pd.to_datetime(df.index)
     if df.index.tz is not None:
-        df.index = df.index.tz_convert("Asia/Kolkata").tz_localize(None) if str(df.index.tz) != "UTC" \
-            else df.index.tz_localize(None)
+        ist = df.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        if str(df.index.tz) == "UTC" and (df.index.hour == 0).all() and (df.index.minute == 0).all():
+            ist = ist.normalize()                    # daily bars stamped at UTC midnight: keep the same date
+        df.index = ist
     df = df.sort_index()
     df = df[~df.index.duplicated(keep="last")]
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
@@ -114,10 +116,15 @@ def fetch_daily(ticker: str, years: int = 10) -> pd.DataFrame:
 def fetch_daily_cached(ticker, years=10, refresh=False):
     from .live import market_state
 
-    today_left = (dt.datetime.combine(dt.date.today() + dt.timedelta(days=1), dt.time()) - dt.datetime.now()).total_seconds()
-    max_age = 24 * 3600 - today_left                 # valid until midnight
+    # cache is valid only if written after the last time new daily data could appear (IST):
+    # today 15:35 once the market has closed, else midnight. During market hours: 3 minutes.
+    now = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+    fresh_from = now.normalize()
+    if now >= fresh_from + pd.Timedelta(hours=15, minutes=35):
+        fresh_from += pd.Timedelta(hours=15, minutes=35)
+    max_age = max(60.0, (now - fresh_from).total_seconds())
     if market_state() == "OPEN":
-        max_age = 180                                # market open: refresh every 3 minutes for a live price
+        max_age = 180
     return _cached(ticker, "1d", max_age, lambda: fetch_daily(ticker, years), refresh=refresh)
 
 
@@ -125,7 +132,7 @@ def fetch_intraday(ticker, refresh=False) -> dict:
     """Yahoo limits: 15m = last 60 days, 1h = last 730 days. Cached for 5 minutes."""
     m15 = _session(_cached(ticker, "15m", 300, lambda: _yahoo(ticker, "60d", "15m"), refresh=refresh))
     h1 = _session(_cached(ticker, "60m", 300, lambda: _yahoo(ticker, "730d", "60m"), refresh=refresh))
-    d1 = _cached(ticker, "1d", 300, lambda: _yahoo(ticker, "5y", "1d"), refresh=refresh)
+    d1 = _cached(ticker, "1d_5y", 300, lambda: _yahoo(ticker, "5y", "1d"), refresh=refresh)
     now = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
     out = {"15m": _end_labels(m15, 15), "1h": _end_labels(h1, 60), "1d": _daily_end(d1)}
     return {k: v[v.index <= now] for k, v in out.items()}      # drop the candle still forming
