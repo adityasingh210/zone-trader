@@ -22,6 +22,41 @@ Rules: **har mahine SIP** · naya paisa jo ETF 20% se peeche ho usme · **rebala
 Timing ("kab ghuse/nikle") ne return kam kiya; girawat mein double SIP se sirf ~0.1%/saal ka fark.
 Nasdaq/Gold ki 2012–26 ki tezi is result mein shaamil hai — future mein kam ho sakta hai. Financial advice nahi.
 
+## v11 (Dec 2026): dusre review ke fixes + "quant desk" upgrades — test karke
+**Bugs theek kiye:** ETF price 0 hone par plan ka infinite loop · logistic model mein NaN crash (median imputer) aur
+70/30 split mein purge · `RELIANCE` + `RELIANCE.NS` dono hon to ek hi baar scan · Dhan: shared HTTP session (429/5xx par
+retry), scrip-master 1 din disk cache + thread lock · plan ke charts sirf "📈 Chart dekho" on karne par bante hain ·
+chart HTML utf-8 · **AI model ab har run par same result deta hai** (pehle andar ka random validation split har baar
+thoda alag picks deta tha).
+**Bonus/split auto-fix:** research data mein 500 stocks mein 26 bonus/split adjust nahi the (jaise INFY 2015 1:1 bonus,
+MOTHERSON 3 baar 1:2 bonus, SHRIRAMFIN 2025 1:5 split) — ek raat mein nakli 50–90% "crash", nakli zones aur nakli SL.
+Ab agar gap kisi aam ratio (1.5, 2, 3, 4, 5, 10, 20) se 3% ke andar match kare to pichhle prices adjust hote hain.
+Asli crash/demerger (ADANIENT 2015, VEDL 2026...) waise hi rehte hain.
+
+**₹1 lakh, 5 stocks, 1% risk, charges sahit — 30 alag trade-order par median** (ek hi run par bharosa nahi: same edge par
+5-slot portfolio ka result kismat se 1% se 11%/saal tak badal jaata tha):
+
+| Setup | Period | CAGR | Sharpe | Max DD | Jeet | CAGR range (10%–90%) |
+|---|---|---|---|---|---|---|
+| Sirf rules | 2016–22 | 7.2% | 0.64 | −19.7% | 62% | 4.1 – 10.2% |
+| Sirf rules | 2023–26 (unseen) | 2.5% | 0.27 | −26.4% | 62% | −1.0 – 6.0% |
+| **AI gate** | 2016–22 | 11.5% | 1.00 | −14.6% | 65% | 9.2 – 14.6% |
+| **AI gate** | 2023–26 (unseen) | 9.7% | 0.92 | −16.0% | 65% | 5.6 – 12.8% |
+| **AI gate + size 0.5/1/1.5x (default)** | 2016–22 | 12.3% | 1.06 | −13.8% | 65% | 9.8 – 15.7% |
+| **AI gate + size 0.5/1/1.5x (default)** | 2023–26 (unseen) | 9.1% | 0.90 | −13.3% | 65% | 5.3 – 12.2% |
+| + drawdown 10% par size aadha | 2023–26 | 7.9% | 0.84 | −13.6% | 65% | ❌ nahi lagaya |
+
+Per-trade (R): AI-picked unseen 2023–26 longs **65.3% jeet, +0.200R** (rules 62.0%, +0.116R). AI score ke top-third
+setups ka avg R bottom-third se ~2x — 2013–22 aur 2023–26 dono mein — isliye size multiplier (thoda fayda, girawat kam).
+
+**Test kiye, nahi lagaye:** market breadth (% stocks 50-DMA ke upar) AI feature — 2013–22 par koi fayda nahi (+0.131 →
++0.130R), sirf 2023–26 par → ❌ (kismat ho sakti hai) · drawdown-cut sizing ❌ · probability calibration: AI gate
+"rank" use karta hai, calibration rank nahi badalta; app jo % dikhata hai woh pehle se asli walk-forward jeet % hai.
+**Nahi kar paaye:** India VIX (data source nahi) · sector cap (sector list nahi; 5 stocks max aur 20% per stock pehle se) ·
+volatility sizing pehle se hai (har trade ka size SL doori se = barabar risk, SL ≥ 2 ATR).
+**Imaandar nichod:** ₹1 lakh par zones+AI ~9–12%/saal ka median, 13–16% girawat. 5-ETF investing (~16%/saal, −19%) abhi bhi
+kam mehnat mein zyada deta hai.
+
 ## v10 (Dec 2026): code review ke fixes + jo idea test kiye
 **Bugs theek kiye:** daily/intraday cache file takraav (`1d` vs `1d_5y`), UTC timestamps ab IST mein, market band hone ke baad
 purana (adhoora din) cache dobara download hota hai, gap-down se SL ke neeche khule trades backtest se hataye (live scan bhi inhe

@@ -65,7 +65,8 @@ if INVEST:
     st.markdown("""**5 ETFs mein barabar (20% each):** Nifty 50 · Next 50 · Bank · Gold · Nasdaq 100 (US).
 Asli data test (2012–26, charges sahit): **~16% saal**, sabse badi girawat **~−19%**. Bina stop-loss, lambe time ke liye.
 *Pichhla result guarantee nahi; financial advice nahi.*""")
-    if "etf" not in st.session_state or st.button("🔄 ETF prices dobara laao"):
+    refetch = st.button("🔄 ETF prices dobara laao")
+    if "etf" not in st.session_state or refetch:
         from mtfscan.config import make_settings
         with st.spinner("ETF prices aa rahe hain..."):
             st.session_state["etf"] = inv.etf_prices(make_settings("swing", use_tuned=False), csv_dir or None, source)
@@ -223,6 +224,10 @@ with tab1:
             c.metric("Stop-loss", f"₹{x['stop_loss']:,.2f}", f"-₹{x['max_loss']:,} max", delta_color="inverse")
             e.metric("Target", f"₹{x['target']:,.2f}", f"+₹{x['max_profit']:,}")
             f.metric("Kitna time", hold_txt(x["hold"], cfg))
+            sm = x.get("size_mult", 1.0)
+            if sm != 1.0:
+                st.caption(f"📏 Size **{sm:g}x** normal risk — " + ("AI ko ye setup pichhle best-third jaisa lagta hai"
+                           if sm > 1 else "AI score kam-wale third mein hai, isliye chhota position"))
             st.markdown("**Ye karo:**")
             st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(x["steps"], 1)))
             with st.expander("🤔 Kyun? (reasons)"):
@@ -235,7 +240,7 @@ with tab1:
                 for t, pts in x["reasons"]:
                     st.write(f"{'✅' if pts > 0 else '❌' if pts < 0 else '➖'} {t} ({pts:+g})")
                 st.caption(" · ".join(d.get("data_notes") or []))
-            with st.expander("📈 Chart dekho"):
+            if st.toggle("📈 Chart dekho", key=f"plan_chart_{x['ticker']}"):      # built only when switched on
                 st.plotly_chart(advanced_fig(m, d, x), width="stretch", key=f"plan_adv_{x['ticker']}")
                 st.plotly_chart(weekly_fig(m, d), width="stretch", key=f"plan_wk_{x['ticker']}")
     if pl["positions"]:
