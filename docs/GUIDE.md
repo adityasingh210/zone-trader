@@ -4,6 +4,23 @@
 
 ---
 
+## 💰 Investment mode (bina stop-loss, lambe time ke liye) — app mein sabse upar
+**5 ETFs mein barabar 20%:** NIFTYBEES (Nifty 50), JUNIORBEES (Next 50), BANKBEES (Bank), GOLDBEES (Gold), MON100 (Nasdaq 100).
+Asli NSE ETF data par test (charges + DP sahit):
+
+| Tareeka | 2012–26 | 2023–26 | Sabse badi girawat |
+|---|---|---|---|
+| Sirf Nifty hold | 12.6%/saal | 11.2% | −29% |
+| **5-ETF barabar** | **~16%/saal** | **~21%** | **~−19%** |
+| SIP ₹10k/mahina — 5-ETF | **16.3%** (₹17.3L → ₹61.9L) | | |
+| SIP ₹10k/mahina — sirf Nifty | 11.9% (₹17.3L → ₹43.3L) | | |
+| 200-DMA timing (girne par bahar) | 3.5–5.5%/saal **kam** | | girawat kam |
+
+Rules: **har mahine SIP** · naya paisa jo ETF 20% se peeche ho usme · **rebalance sirf jab koi ETF 15% se kam / 25% se zyada** ho
+(monthly rebalance jitna return, ~10x kam charges) · **stop-loss nahi**, girawat mein becho mat · nikalo jab goal ho.
+Timing ("kab ghuse/nikle") ne return kam kiya; girawat mein double SIP se sirf ~0.1%/saal ka fark.
+Nasdaq/Gold ki 2012–26 ki tezi is result mein shaamil hai — future mein kam ho sakta hai. Financial advice nahi.
+
 ## 1. Ek line mein nichod
 - **Intraday mat karo**: asli minute data (2017–2020, 126 stocks) par har intraday strategy **loss/zero** mein rahi.
 - **Swing karo**: **Momentum (monthly) + 52-week Breakout + Zones** ka mix asli data par positive raha.
