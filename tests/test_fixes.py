@@ -52,3 +52,60 @@ def test_gate_threshold_per_side():
     m = WinModel()
     th = m._side_thresholds(__import__("mtfscan.model", fromlist=["_gbm"])._gbm().fit(df[FEATURES], df["win"]), df)
     assert set(th) == {1, -1} and th[1] > th[-1]
+
+
+def test_invest_plan_ignores_zero_price():
+    prices = {"NIFTYBEES": 0.0, "JUNIORBEES": 788.98, "BANKBEES": -5.0, "GOLDBEES": 111.91, "MON100": 302.35}
+    pn = plan_new_money(2000, prices, {})              # must return, not hang
+    assert pn.loc[pn["ETF"] == "NIFTYBEES", "Kharido (units)"].item() == 0
+
+
+def test_logit_handles_nan_features():
+    from mtfscan.config import make_settings
+    rng = np.random.default_rng(1)
+    n = 600
+    df = pd.DataFrame(rng.random((n, len(FEATURES))), columns=FEATURES)
+    df.iloc[::7, 3] = np.nan
+    df["win"] = (rng.random(n) < 0.5).astype(int)
+    df["date"] = pd.date_range("2015-01-01", periods=n, freq="D")
+    df["exit_date"] = df["date"] + pd.Timedelta(days=20)
+    df["passes_rules"], df["fill"], df["stop_loss"], df["r"] = True, 100.0, 95.0, 0.1
+    cfg = make_settings("swing", use_tuned=False)
+    cfg.ml_min_trades = 100
+    m = WinModel()._fit_logit(df, cfg)
+    assert m.pipe is not None and m.metrics["train_trades"] < int(n * 0.7)    # purged
+
+
+def test_tickers_deduplicated():
+    from mtfscan.data import normalize_ticker
+    syms = ["RELIANCE", "RELIANCE.NS", "TCS"]
+    assert list(dict.fromkeys(normalize_ticker(s) for s in syms)) == ["RELIANCE.NS", "TCS.NS"]
+
+
+def test_size_mult_values():
+    rng = np.random.default_rng(2)
+    n = 3000
+    df = pd.DataFrame(rng.random((n, len(FEATURES))), columns=FEATURES)
+    df["direction"] = 1
+    df["win"] = (rng.random(n) < 0.3 + 0.4 * df[FEATURES[3]]).astype(int)
+    df["passes_rules"] = True
+    from mtfscan.model import _gbm
+    m = WinModel()
+    m.gbm = _gbm().fit(df[FEATURES], df["win"])
+    m.threshold = m._side_thresholds(m.gbm, df)
+    p = m.gbm.predict_proba(df[FEATURES])[:, 1]
+    p = p[p >= m.threshold[1]]
+    m.size_cuts = {1: (float(np.quantile(p, 1 / 3)), float(np.quantile(p, 2 / 3)))}
+    vals = {m.size_mult(dict(zip(FEATURES, r))) for r in df[FEATURES].to_numpy()[:300]}
+    assert vals <= {0.5, 1.0, 1.5} and len(vals) == 3
+
+
+def test_split_fix():
+    from mtfscan.data import fix_unadjusted_splits
+    idx = pd.bdate_range("2024-01-01", periods=4)
+    df = pd.DataFrame({"Open": [100, 101, 51, 52], "High": [102, 103, 53, 54], "Low": [99, 100, 50, 51],
+                       "Close": [101, 102, 52, 53], "Volume": [10, 10, 20, 20]}, index=idx)
+    out = fix_unadjusted_splits(df)
+    assert abs(out["Close"].iloc[1] - 51) < 1e-9 and out["Volume"].iloc[0] == 20
+    crash = df.copy(); crash.loc[idx[2], ["Open", "High", "Low", "Close"]] = [60, 61, 59, 60]
+    assert fix_unadjusted_splits(crash)["Close"].iloc[1] == 102          # real crash, not a split ratio
