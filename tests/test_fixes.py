@@ -77,9 +77,8 @@ def test_logit_handles_nan_features():
 
 
 def test_tickers_deduplicated():
-    from mtfscan.data import normalize_ticker
-    syms = ["RELIANCE", "RELIANCE.NS", "TCS"]
-    assert list(dict.fromkeys(normalize_ticker(s) for s in syms)) == ["RELIANCE.NS", "TCS.NS"]
+    from mtfscan.pipeline import unique_tickers
+    assert unique_tickers(["RELIANCE", "RELIANCE.NS", "TCS", " "]) == ["RELIANCE.NS", "TCS.NS"]
 
 
 def test_size_mult_values():
@@ -109,3 +108,39 @@ def test_split_fix():
     assert abs(out["Close"].iloc[1] - 51) < 1e-9 and out["Volume"].iloc[0] == 20
     crash = df.copy(); crash.loc[idx[2], ["Open", "High", "Low", "Close"]] = [60, 61, 59, 60]
     assert fix_unadjusted_splits(crash)["Close"].iloc[1] == 102          # real crash, not a split ratio
+
+
+def test_apply_real_splits():
+    from mtfscan.data import apply_splits
+    idx = pd.bdate_range("2024-01-01", periods=4)
+    df = pd.DataFrame({"Open": [100, 100, 50, 50], "High": [101] * 2 + [51] * 2, "Low": [99] * 2 + [49] * 2,
+                       "Close": [100, 100, 50, 50], "Volume": [10, 10, 20, 20], "Delivery": [5, 5, 10, 10]}, index=idx)
+    out = apply_splits(df, pd.Series([2.0], index=[idx[2]]))
+    assert out["Close"].tolist() == [50, 50, 50, 50] and out["Delivery"].tolist() == [10, 10, 10, 10]
+
+
+def test_portfolio_size_col_guard():
+    from mtfscan.portfolio import simulate_portfolio
+    d = pd.Timestamp("2024-01-01")
+    t = pd.DataFrame([{"ticker": "A", "date": d, "exit_date": d + pd.Timedelta(days=5), "side": "LONG",
+                       "passes_rules": True, "score": 1, "fill": 100.0, "stop_loss": 95.0, "exit": 110.0,
+                       "outcome": "TARGET", "m": m} for m in (np.nan, 0.0, -1.0)])
+    r = simulate_portfolio(t, 100000, 1, 5, 0.25, 14.75, size_col="m")
+    assert r["trades"] == 3 and (r["trades_df"]["shares"] == 200).all()
+
+
+def test_size_oos_from_fold_models():
+    from mtfscan.config import make_settings, apply_style
+    rng = np.random.default_rng(3)
+    n = 6000
+    df = pd.DataFrame(rng.random((n, len(FEATURES))), columns=FEATURES)
+    df["direction"] = 1
+    df["win"] = (rng.random(n) < 0.35 + 0.3 * df[FEATURES[3]]).astype(int)
+    df["passes_rules"] = True
+    df["date"] = pd.to_datetime("2012-01-01") + pd.to_timedelta(np.sort(rng.integers(0, 365 * 8, n)), unit="D")
+    df["exit_date"] = df["date"] + pd.Timedelta(days=20)
+    df["r"] = np.where(df["win"] == 1, 0.8, -1.0)
+    cfg = apply_style(make_settings("swing", use_tuned=False), "highwin")
+    m = WinModel(); m._fit_gate(df, cfg)
+    s = m.picked_oos["size_oos"]
+    assert set(s.unique()) <= {0.5, 1.0, 1.5} and s.nunique() == 3
