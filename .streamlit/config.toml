@@ -1,0 +1,6 @@
+# Light/dark follows your computer's setting (Streamlit menu -> Settings to force one).
+[theme]
+primaryColor = "#1f9d55"
+
+[client]
+toolbarMode = "minimal"
