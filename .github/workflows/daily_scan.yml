@@ -1,0 +1,38 @@
+# Daily scan + Telegram digest on GitHub's servers (your PC can stay off).
+# Needs repo secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (Settings -> Secrets and variables -> Actions).
+# Without them the job still scans but only prints the digest (safe).
+# Time: 10:45 UTC = 16:15 IST, Mon-Fri (after Yahoo has the final daily candle; GitHub may start a few minutes late).
+name: daily-scan
+on:
+  schedule:
+    - cron: "45 10 * * 1-5"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      # journal = live track record; kept between runs with the Actions cache (no commits to the repo)
+      - uses: actions/cache@v4
+        with:
+          path: |
+            journal
+            data_cache
+          key: zt-state-${{ github.run_id }}
+          restore-keys: zt-state-
+      - name: Scan + digest
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          DRY=""
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then DRY="--dry-run"; echo "No Telegram secrets: printing only"; fi
+          python scan.py --watchlist watchlist_105.txt --capital ${{ vars.ZT_CAPITAL || 10000 }} --no-charts --notify $DRY
