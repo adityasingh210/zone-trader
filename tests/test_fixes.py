@@ -162,7 +162,7 @@ def test_notify_missing_env_and_mock_send(monkeypatch):
 
     class R:
         status_code = 200
-    assert notify.send("a\nb", token="T", chat_id="C", post=lambda u, d: calls.append((u, d)) or R()) == "sent"
+    assert notify.send("a\nb", token="T", chat_id="C", post=lambda u, d: calls.append((u, d)) or R()).startswith("sent")
     assert calls and calls[0][0].endswith("/botT/sendMessage") and calls[0][1]["chat_id"] == "C"
 
 
@@ -191,3 +191,51 @@ def test_drift_rule():
     bad = pd.DataFrame({"status": ["WIN"] * 5 + ["LOSS"] * 20, "r": [0.8] * 5 + [-1.0] * 20})
     assert not drift(ok.head(10), 0.2)["warning"]            # too few trades: no verdict
     assert not drift(ok, 0.1)["warning"] and drift(bad, 0.2)["warning"]
+
+
+def test_notify_tz_aware_exit_time_and_network_error():
+    from types import SimpleNamespace
+    from mtfscan import notify
+    from mtfscan.config import make_settings
+    j = pd.DataFrame([{"ticker": "A.NS", "status": "WIN", "side": "LONG", "entry": 100.0, "stop_loss": 95.0,
+                       "target": 110.0, "r": 1.2, "exit_time": pd.Timestamp.now(tz="UTC")}])
+    res = {"cfg": make_settings("swing", use_tuned=False), "plan": {"capital": 1000, "positions": [], "notes": []},
+           "now": pd.Timestamp.now(), "markets": [], "stats": {}}
+    assert "A band: WIN" in notify.digest(res, j)
+
+    def boom(u, d):
+        raise ConnectionError("offline")
+    out = notify.send("x\n" * 3, token="T", chat_id="C", post=boom)
+    assert out.startswith("failed") and "0 bheje" in out
+
+
+def test_email_mocked_smtp(monkeypatch):
+    from mtfscan import notify
+    monkeypatch.setenv("EMAIL_USER", "me@x.com"); monkeypatch.setenv("EMAIL_APP_PASSWORD", "pw")
+    monkeypatch.setenv("EMAIL_TO", "a@x.com, b@x.com")
+    sent = {}
+
+    class FakeSMTP:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def login(self, u, p): sent["login"] = (u, p)
+        def sendmail(self, f, to, m): sent["to"], sent["msg"] = to, m
+    assert notify.send_email("<b>Zone Trader</b>\nline", smtp_factory=FakeSMTP) == "sent"
+    assert sent["to"] == ["a@x.com", "b@x.com"] and sent["login"] == ("me@x.com", "pw")
+    monkeypatch.delenv("EMAIL_TO")
+    assert notify.send_email("x").startswith("skipped")
+
+
+def test_drift_ignores_nan_r():
+    from mtfscan.journal import drift
+    df = pd.DataFrame({"status": ["WIN"] * 25, "r": [0.5] * 20 + [np.nan] * 5})
+    assert drift(df, 0.1)["closed"] == 20
+
+
+def test_sleeve_non_numeric_size():
+    from mtfscan.multi_alpha import trade_sleeve
+    idx = pd.bdate_range("2024-01-01", periods=30)
+    C = pd.DataFrame({"A": np.linspace(100, 110, 30)}, index=idx)
+    t = pd.DataFrame([{"ticker": "A", "date": idx[2], "exit_date": idx[10], "fill": 100.6, "stop_loss": 95.0,
+                       "exit": 103.0, "score": 1, "m": ""}])
+    assert len(trade_sleeve(t, C, 100000, 1, 5, size_col="m").attrs["trades"]) == 1
