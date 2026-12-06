@@ -22,6 +22,22 @@ Rules: **har mahine SIP** · naya paisa jo ETF 20% se peeche ho usme · **rebala
 Timing ("kab ghuse/nikle") ne return kam kiya; girawat mein double SIP se sirf ~0.1%/saal ka fark.
 Nasdaq/Gold ki 2012–26 ki tezi is result mein shaamil hai — future mein kam ho sakta hai. Financial advice nahi.
 
+## v14 (Dec 2026): Email alert, order CSV, live-drift banner
+**Review debate (Gemini v14):** 4 chhote bugs ✅ (notify mein tz-aware `exit_time`, Telegram network error par crash
+nahi + kitne parts gaye, drift mein NaN `r` nahi gina jaata, `size_col` mein text value) · Email ✅ · app mein `.env`
+✅ · drift banner ✅ · orders CSV ✅ · journal ka 90-din artifact backup ✅.
+**WhatsApp (CallMeBot) ❌:** unofficial third-party service — phone number + key URL mein jaate hain aur poora trade
+digest ek anjaan server se guzarta hai. Telegram pehle se phone par alert deta hai.
+
+**Email setup (3 line):**
+1. Google Account → Security → 2-Step Verification ON → **App passwords** → 16 akshar ka password banao.
+2. `.env` mein: `EMAIL_USER=aapka@gmail.com`, `EMAIL_APP_PASSWORD=<16 akshar>`, `EMAIL_TO=jisko bhejna (comma se kai)`.
+3. Test: `python scan.py --watchlist watchlist_105.txt --capital 10000 --no-charts --notify` → `Email: sent`.
+GitHub Actions ke liye wahi teen naam repo Secrets mein.
+
+**App:** "Aaj ka plan" mein **📥 Aaj ke orders CSV** (Ticker, Strategy, Side, Order, Entry, SL, Target, Qty, Delivery/CNC).
+Upar live-vs-backtest line; jab live result backtest se 2 SE neeche ho to laal 🚨 banner.
+
 ## v13 (Dec 2026): roz apne aap scan + Telegram digest + saaf UI
 **Review debate (Gemini v13):**
 

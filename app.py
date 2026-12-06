@@ -16,6 +16,9 @@ from mtfscan import invest as inv
 
 st.set_page_config(page_title="Zone Trader", page_icon="📈", layout="wide")
 HERE = Path(__file__).parent
+from mtfscan.config import load_dotenv  # noqa: E402
+
+load_dotenv(HERE / ".env")                       # Dhan / Telegram keys from your local .env (never in code)
 SIG_ICON = {"BUY NOW": "🟢", "BUY LIMIT": "🟩", "SHORT NOW": "🟣", "SHORT LIMIT": "🟪", "WAIT FOR PRICE": "🟡",
             "SELL / AVOID": "🔴", "AVOID (WEAK FUNDAMENTALS)": "🟥", "DATA CHECK KARO": "⚪", "NO TRADE": "⚫"}
 
@@ -175,6 +178,13 @@ k2.metric("Aaj ke zone trades", len(pl["positions"]))
 tc, ms = res.get("total_capital", capital), res.get("mom_share", 0) or 0
 k3.metric("Paisa: momentum / zones", f"₹{tc * ms:,.0f} / ₹{tc * (1 - ms):,.0f}")
 k4.metric("Journal: khule signals", int(jr["status"].isin(["PENDING", "OPEN"]).sum()) if jr is not None and len(jr) else 0)
+from mtfscan.journal import drift as _drift  # noqa: E402
+
+dr = _drift(jr, (res.get("stats") or {}).get("LONG", {}).get("avg_r")) if jr is not None and len(jr) else None
+if dr and dr["warning"]:
+    st.error(f"🚨 Live vs backtest: {dr['note']}")
+elif dr and dr["closed"]:
+    st.caption(f"📈 Live: {dr['closed']} band trades · jeet {dr['live_win_pct']}% · avg {dr['live_avg_r']:+.2f}R — {dr['note']}")
 
 # ---- views: only the chosen one runs (st.tabs would run all of them on every click)
 V_PLAN, V_STOCK, V_REC, V_HELP = "✅ Aaj ka plan", "🔍 Stock deep-dive", "📒 Backtest & record", "❓ Help"
@@ -216,6 +226,18 @@ if view == V_PLAN:
 
 # ------------------------------------------------------------------ 1. action plan
 if view == V_PLAN:
+    orders = [{"Ticker": x["ticker"].replace(".NS", ""), "Strategy": "Zones", "Side": "BUY" if x["side"] == "LONG" else "SELL",
+               "Order": "LIMIT" if "LIMIT" in x["signal"] else "MARKET/LIMIT now", "Entry": x["entry"],
+               "SL": x["stop_loss"], "Target": x["target"], "Qty": x["shares"], "Product": "Delivery/CNC"}
+              for x in pl["positions"]]
+    mo_o = res.get("momentum")
+    if mo_o is not None and len(mo_o):
+        orders += [{"Ticker": str(r["ticker"]).replace(".NS", ""), "Strategy": "Momentum", "Side": "BUY",
+                    "Order": "LIMIT (rebalance din)", "Entry": round(float(r["price"]), 2), "SL": "", "Target": "",
+                    "Qty": int(r["shares"]), "Product": "Delivery/CNC"} for _, r in mo_o[mo_o["shares"] > 0].iterrows()]
+    if orders:
+        st.download_button("📥 Aaj ke orders CSV download karo", pd.DataFrame(orders).to_csv(index=False).encode("utf-8"),
+                           file_name=f"orders_{res['now']:%Y%m%d}.csv", mime="text/csv", key="orders_csv")
     st.subheader(f"Zones plan — ₹{pl['capital']:,.0f}")
     with st.expander("🧩 Poora paisa ek nazar mein (momentum + zones/breakout + cash, sector-wise)"):
         funds = res.get("funds", {})

@@ -14,6 +14,7 @@ import pandas as pd
 
 from mtfscan import journal
 from mtfscan.chart import equity_chart, make_chart
+from mtfscan.config import load_dotenv
 from mtfscan.pipeline import run
 from mtfscan.report import plan_html, write_report
 
@@ -44,19 +45,6 @@ def parse():
     p.add_argument("--notify", action="store_true", help="send the daily digest to Telegram (env TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)")
     p.add_argument("--dry-run", action="store_true", help="with --notify: print the digest instead of sending")
     return p.parse_args()
-
-
-def load_dotenv(path=".env"):
-    """Tiny .env reader (KEY=VALUE lines) so Telegram/Dhan keys stay out of the code. Real env vars win."""
-    import os
-
-    p = Path(path)
-    if p.exists():
-        for line in p.read_text(encoding="utf-8").splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                k, v = line.split("=", 1)
-                if k.strip() and v.strip() and not os.environ.get(k.strip()):
-                    os.environ[k.strip()] = v.strip().strip('"').strip("'")
 
 
 def main():
@@ -121,7 +109,8 @@ def main():
     if a.notify:
         from mtfscan import notify
 
-        print("\nTelegram:", notify.send(notify.digest(res), dry_run=a.dry_run))
+        for ch, st in notify.send_all(notify.digest(res), dry_run=a.dry_run).items():
+            print(f"{ch}: {st}")
 
 
 if __name__ == "__main__":
