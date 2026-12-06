@@ -32,7 +32,18 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
         run: |
           DRY=""
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then DRY="--dry-run"; echo "No Telegram secrets: printing only"; fi
           python scan.py --watchlist watchlist_105.txt --capital ${{ vars.ZT_CAPITAL || 10000 }} --no-charts --notify $DRY
+      # backup copy of the journal for 90 days (the cache above can expire after 7 unused days)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journal-${{ github.run_id }}
+          path: journal/
+          retention-days: 90
+          if-no-files-found: ignore
