@@ -71,7 +71,7 @@ lagta tha) — ab bilkul backtest jaisa. "Poora paisa ek nazar mein" table mein 
    `schtasks /create /tn ZoneTrader /sc weekly /d MON,TUE,WED,THU,FRI /st 16:15 /tr "cmd /c cd /d C:\Users\Aditya\Desktop\zone_trader && python scan.py --watchlist watchlist_105.txt --capital 10000 --no-charts --notify"`
    Linux/Mac cron: `15 16 * * 1-5 cd ~/zone_trader && python scan.py --watchlist watchlist_105.txt --capital 10000 --no-charts --notify`
 3. **GitHub Actions (PC band ho tab bhi):** `.github/workflows/daily_scan.yml` — repo Settings → Secrets → Actions mein
-   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` daalo (optional variable `ZT_CAPITAL`). Secrets na hon to sirf print karta hai.
+   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (aur/ya EMAIL_*) daalo. Capital: repo variable `CAPITAL` ya "Run workflow" input, default ₹50,000. Telegram aur Email dono na hon to sirf print karta hai.
    Journal Actions cache mein rehta hai (repo mein commit nahi). Private repo: ~2,000 free minute/mahina, ek scan ~5–10 min.
 
 **Digest mein:** market, momentum/zones paisa, aaj ke zone trades (entry/SL/target/qty/sector/jeet %), momentum list
