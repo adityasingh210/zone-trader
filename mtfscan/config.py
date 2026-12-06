@@ -151,3 +151,17 @@ def tf_name(cfg, tf):
 
 
 assert {f.name for f in fields(Settings)} >= {k for p in PROFILES.values() for k in p}
+
+
+def load_dotenv(path=".env"):
+    """Tiny .env reader (KEY=VALUE lines) so Telegram/Email/Dhan keys stay out of the code. Real env vars win."""
+    import os
+    from pathlib import Path
+
+    p = Path(path)
+    if p.exists():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                if k.strip() and v.strip() and not os.environ.get(k.strip()):
+                    os.environ[k.strip()] = v.strip().strip('"').strip("'")

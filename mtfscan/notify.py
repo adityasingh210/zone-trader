@@ -61,7 +61,10 @@ def digest(res, journal_df=None) -> str:
                          f"SL {r['stop_loss']:,.2f} · T {r['target']:,.2f}{ur}")
         closed_today = j[j["status"].isin(["WIN", "LOSS", "TIME-EXIT"])]
         if len(closed_today) and "exit_time" in j:
-            recent = closed_today[pd.to_datetime(closed_today["exit_time"]) >= pd.Timestamp.now().normalize() - pd.Timedelta(days=3)]
+            et = pd.to_datetime(closed_today["exit_time"], errors="coerce")
+            if getattr(et.dt, "tz", None) is not None:
+                et = et.dt.tz_convert("Asia/Kolkata").dt.tz_localize(None)
+            recent = closed_today[et >= pd.Timestamp.now().normalize() - pd.Timedelta(days=3)]
             for _, r in recent.iterrows():
                 L.append(f"• 🔔 {_e(r['ticker'].replace('.NS', ''))} band: {_e(r['status'])} {float(r['r']):+.2f}R")
         from .journal import drift
@@ -90,7 +93,7 @@ def split(text: str, limit: int = LIMIT):
 
 
 def send(text: str, dry_run=False, token=None, chat_id=None, post=None) -> str:
-    """Returns 'printed' / 'sent' / 'skipped: ...'. Never raises for missing setup."""
+    """Telegram. Returns 'printed' / 'sent' / 'skipped: ...' / 'failed: ...'. Never raises."""
     if dry_run:
         print(text)
         return "printed"
@@ -102,9 +105,44 @@ def send(text: str, dry_run=False, token=None, chat_id=None, post=None) -> str:
         from .sources import _http
 
         post = lambda url, data: _http().post(url, data=data, timeout=30)
-    for part in split(text):
-        r = post(f"https://api.telegram.org/bot{token}/sendMessage",
-                 {"chat_id": chat_id, "text": part, "parse_mode": "HTML", "disable_web_page_preview": "true"})
+    parts = split(text)
+    for i, part in enumerate(parts):
+        try:
+            r = post(f"https://api.telegram.org/bot{token}/sendMessage",
+                     {"chat_id": chat_id, "text": part, "parse_mode": "HTML", "disable_web_page_preview": "true"})
+        except Exception as e:                      # network down etc. -> report, don't crash the scan
+            return f"failed: part {i + 1}/{len(parts)} ({type(e).__name__}); {i} bheje gaye"
         if getattr(r, "status_code", 200) != 200:
-            return f"skipped: Telegram error {getattr(r, 'status_code', '?')}"
+            return f"failed: part {i + 1}/{len(parts)} Telegram error {getattr(r, 'status_code', '?')}; {i} bheje gaye"
+    return f"sent ({len(parts)} part{'s' if len(parts) > 1 else ''})"
+
+
+def send_email(text: str, dry_run=False, smtp_factory=None) -> str:
+    """Gmail (or any SMTP over SSL). Needs EMAIL_USER, EMAIL_APP_PASSWORD (Gmail 'App password', NOT your
+    normal password), EMAIL_TO. Optional EMAIL_SMTP (default smtp.gmail.com) / EMAIL_PORT (465)."""
+    user, pwd, to = (os.environ.get(k) for k in ("EMAIL_USER", "EMAIL_APP_PASSWORD", "EMAIL_TO"))
+    if dry_run:
+        return "preview (upar wala text hi jayega)" if user and to else "skipped: EMAIL_* set nahi hain"
+    if not (user and pwd and to):
+        return "skipped: EMAIL_USER / EMAIL_APP_PASSWORD / EMAIL_TO set nahi hain"
+    import smtplib
+    from email.mime.text import MIMEText
+
+    first = text.split("\n", 1)[0]
+    subject = html.unescape(first.replace("<b>", "").replace("</b>", ""))[:120]
+    msg = MIMEText("<div style='font-family:sans-serif;font-size:14px'>" + text.replace("\n", "<br>") + "</div>", "html", "utf-8")
+    msg["Subject"], msg["From"], msg["To"] = subject, user, to
+    try:
+        make = smtp_factory or (lambda: smtplib.SMTP_SSL(os.environ.get("EMAIL_SMTP", "smtp.gmail.com"),
+                                                         int(os.environ.get("EMAIL_PORT", "465")), timeout=30))
+        with make() as s:
+            s.login(user, pwd)
+            s.sendmail(user, [x.strip() for x in to.split(",") if x.strip()], msg.as_string())
+    except Exception as e:
+        return f"failed: {type(e).__name__}"
     return "sent"
+
+
+def send_all(text: str, dry_run=False) -> dict:
+    """Every channel that is configured gets the digest; the rest are skipped. Never raises."""
+    return {"Telegram": send(text, dry_run=dry_run), "Email": send_email(text, dry_run=dry_run)}

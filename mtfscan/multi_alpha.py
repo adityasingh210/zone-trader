@@ -52,7 +52,7 @@ def trade_sleeve(trades: pd.DataFrame, closes: pd.DataFrame, capital: float, ris
             risk_ps = abs(r["fill"] - r["stop_loss"])
             if risk_ps <= 0:
                 continue
-            m = float(r[size_col]) if size_col and size_col in r else 1.0
+            m = pd.to_numeric(r[size_col], errors="coerce") if size_col and size_col in r else 1.0
             m = m if m == m and m > 0 else 1.0
             q = min(math.floor(equity * risk_pct * m / 100 / risk_ps),
                     math.floor(min(cash, equity / max_pos) / r["fill"]))

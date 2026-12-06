@@ -112,7 +112,8 @@ def drift(df: pd.DataFrame, backtest_avg_r: float, min_trades: int = 20) -> dict
     AI-picked trades of 2023-26 (avg +0.23R), 15 trades come out negative ~19% of the time by pure luck
     (false alarm 1 in 5). Warning only when live avg R is > 2 standard errors below the backtest average,
     after 20+ closed trades: false alarm ~2.4%."""
-    done = df[df["status"].isin(["WIN", "LOSS", "TIME-EXIT"])]["r"].astype(float) if len(df) else pd.Series(dtype=float)
+    done = (pd.to_numeric(df.loc[df["status"].isin(["WIN", "LOSS", "TIME-EXIT"]), "r"], errors="coerce").dropna()
+            if len(df) else pd.Series(dtype=float))
     n = len(done)
     out = {"closed": n, "live_win_pct": round((done > 0).mean() * 100, 1) if n else None,
            "live_avg_r": round(done.mean(), 3) if n else None, "backtest_avg_r": backtest_avg_r, "warning": False,
