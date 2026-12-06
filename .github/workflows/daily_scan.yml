@@ -48,7 +48,7 @@ jobs:
           HAS_MAIL=$([ -n "$EMAIL_USER" ] && [ -n "$EMAIL_APP_PASSWORD" ] && [ -n "$EMAIL_TO" ] && echo 1 || true)
           if [ -z "$HAS_TG" ] && [ -z "$HAS_MAIL" ]; then DRY="--dry-run"; echo "No Telegram or Email secrets: printing only"; fi
           echo "Capital: Rs ${CAPITAL:-50000}"
-          python scan.py --watchlist watchlist_105.txt --capital "${CAPITAL:-50000}" --no-charts --notify $DRY
+          python scan.py --watchlist watchlist_105.txt --capital "${CAPITAL:-50000}" --no-charts --notify $DRY --risk 2.0
       # backup copy of the journal for 90 days (the cache above can expire after 7 unused days)
       - uses: actions/upload-artifact@v4
         if: always()
