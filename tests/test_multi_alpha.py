@@ -69,3 +69,27 @@ def test_allocator_sector_cap():
     assert not _sector_ok({"sector": "Bank", "amount": 10000}, chosen, 100000, cfg)
     assert _sector_ok({"sector": "IT", "amount": 10000}, chosen, 100000, cfg)
     assert _sector_ok({"sector": "Unknown", "amount": 90000}, chosen, 100000, cfg)
+
+
+def test_sleeve_ignores_shorts_rule_fails_and_bad_fill():
+    C = _closes()
+    t = _trades(C, 30)
+    t["side"], t["passes_rules"], t["m"] = "LONG", True, np.nan
+    bad = t.head(3).copy(); bad["side"] = "SHORT"
+    bad2 = t.head(3).copy(); bad2["passes_rules"] = False
+    bad3 = t.head(3).copy(); bad3["fill"] = [0.0, -5.0, np.nan]
+    a = trade_sleeve(t, C, 100000, 1, 5, size_col="m")
+    b = trade_sleeve(pd.concat([t, bad, bad2, bad3]), C, 100000, 1, 5, size_col="m")
+    assert a.equals(b)
+
+
+def test_sortino_flat_down_days():
+    idx = pd.bdate_range("2021-01-01", periods=6)
+    eq = pd.Series([100, 99, 98.01, 97.0299, 96.059601, 97.0], index=idx)   # identical -1% days
+    assert np.isfinite(metrics(eq)["Sortino"])
+
+
+def test_worst_year_includes_first_day_gap():
+    idx = pd.to_datetime(["2021-12-30", "2021-12-31", "2022-01-03", "2022-06-01", "2022-12-30"])
+    eq = pd.Series([100, 100, 80, 85, 90], index=idx)          # overnight -20% into 2022
+    assert metrics(eq)["Worst year %"] == -10.0

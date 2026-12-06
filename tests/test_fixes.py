@@ -144,3 +144,50 @@ def test_size_oos_from_fold_models():
     m = WinModel(); m._fit_gate(df, cfg)
     s = m.picked_oos["size_oos"]
     assert set(s.unique()) <= {0.5, 1.0, 1.5} and s.nunique() == 3
+
+
+def test_notify_split_and_dry_run(capsys):
+    from mtfscan import notify
+    text = "\n".join(f"line {i} " + "x" * 90 for i in range(200))
+    parts = notify.split(text)
+    assert all(len(p) <= 4096 for p in parts) and "\n".join(parts) == text
+    assert notify.send("hello", dry_run=True) == "printed" and "hello" in capsys.readouterr().out
+
+
+def test_notify_missing_env_and_mock_send(monkeypatch):
+    from mtfscan import notify
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False); monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    assert notify.send("hi").startswith("skipped")
+    calls = []
+
+    class R:
+        status_code = 200
+    assert notify.send("a\nb", token="T", chat_id="C", post=lambda u, d: calls.append((u, d)) or R()) == "sent"
+    assert calls and calls[0][0].endswith("/botT/sendMessage") and calls[0][1]["chat_id"] == "C"
+
+
+def test_journal_auto_close_and_atomic_save(tmp_path):
+    from types import SimpleNamespace
+    from mtfscan import journal
+    from mtfscan.config import make_settings, apply_style
+    cfg = apply_style(make_settings("swing", use_tuned=False), "highwin")
+    idx = pd.bdate_range("2026-01-01", periods=8)
+    base = pd.DataFrame({"Open": [100, 100, 99, 101, 104, 106, 108, 109], "High": [101, 101, 100, 103, 106, 109, 110, 111],
+                         "Low": [99, 99, 97.5, 100, 103, 105, 107, 108], "Close": [100, 100, 99, 102, 105, 108, 109, 110]},
+                        index=idx, dtype=float)
+    j = pd.DataFrame([{"id": "A|LONG|98", "signal_time": idx[0], "ticker": "A.NS", "signal": "BUY LIMIT", "side": "LONG",
+                       "entry": 98.0, "stop_loss": 94.0, "target": 106.0, "rr": 2.0, "probability": 0.6,
+                       "expectancy_r": 0.2, "valid_until": idx[0] + pd.offsets.BDay(10), "status": "PENDING"}],
+                     columns=journal.COLS)
+    j = journal.update(j, {"A.NS": SimpleNamespace(base=base)}, cfg)
+    assert j.loc[0, "status"] == "WIN" and j.loc[0, "r"] > 0
+    journal.save(j, cfg, str(tmp_path))
+    assert len(journal.load(cfg, str(tmp_path))) == 1 and not list(tmp_path.glob("*.tmp"))
+
+
+def test_drift_rule():
+    from mtfscan.journal import drift
+    ok = pd.DataFrame({"status": ["WIN"] * 12 + ["LOSS"] * 8, "r": [0.8] * 12 + [-1.0] * 8})
+    bad = pd.DataFrame({"status": ["WIN"] * 5 + ["LOSS"] * 20, "r": [0.8] * 5 + [-1.0] * 20})
+    assert not drift(ok.head(10), 0.2)["warning"]            # too few trades: no verdict
+    assert not drift(ok, 0.1)["warning"] and drift(bad, 0.2)["warning"]
