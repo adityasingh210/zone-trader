@@ -64,7 +64,8 @@ def digest(res, journal_df=None) -> str:
             et = pd.to_datetime(closed_today["exit_time"], errors="coerce")
             if getattr(et.dt, "tz", None) is not None:
                 et = et.dt.tz_convert("Asia/Kolkata").dt.tz_localize(None)
-            recent = closed_today[et >= pd.Timestamp.now().normalize() - pd.Timedelta(days=3)]
+            today_ist = pd.Timestamp.now("Asia/Kolkata").tz_localize(None).normalize()   # GitHub runners are on UTC
+            recent = closed_today[et >= today_ist - pd.Timedelta(days=3)]
             for _, r in recent.iterrows():
                 L.append(f"• 🔔 {_e(r['ticker'].replace('.NS', ''))} band: {_e(r['status'])} {float(r['r']):+.2f}R")
         from .journal import drift
