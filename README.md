@@ -22,6 +22,45 @@ Rules: **har mahine SIP** · naya paisa jo ETF 20% se peeche ho usme · **rebala
 Timing ("kab ghuse/nikle") ne return kam kiya; girawat mein double SIP se sirf ~0.1%/saal ka fark.
 Nasdaq/Gold ki 2012–26 ki tezi is result mein shaamil hai — future mein kam ho sakta hai. Financial advice nahi.
 
+## v13 (Dec 2026): roz apne aap scan + Telegram digest + saaf UI
+**Review debate (Gemini v13):**
+
+| Point | Faisla | Kyun |
+|---|---|---|
+| `trade_sleeve` mein shorts filter | ✅ kiya (guard) | Abhi koi short nahi jaata tha (gate `allow_short_trades=False` par sirf longs deta hai), lekin guard sahi hai |
+| `fill <= 0`/NaN guard, Sortino `std > 0` | ✅ kiya | Edge case |
+| `size_col` NaN → 1.0 | ✅ pehle se tha | v12 mein hi `m == m and m > 0` |
+| Worst year: saal-end se saal-end | ✅ sahi pakda | 1 Jan ka overnight gap chhoot jaata tha |
+| Atomic write ka unique temp naam | ✅ kiya (`atomic_write`, mkstemp) | Ek hi `.tmp` naam par race ho sakti thi |
+| `apply_splits` tz | ✅ dono taraf IST naive | Pehle sirf split date normalize hoti thi |
+| "Delivery % ho sakta hai, `max()>100` check" | ❌ | `Delivery` sirf NSE `DLV_QTY` (quantity) se banta hai; `max()>100` jaisa andaaza galat stock par bhi galat faisla deta |
+| `id(res)` → scan counter | ✅ kiya | `id()` purane object ka dobara mil sakta hai |
+| Drift: "15 trades par negative = warning" | ❌ badla | Asli 2023–26 AI trades resample kiye: 15 trades **19% baar** kismat se negative aate hain (har 5 mein 1 false alarm). Hamara rule: 20+ trades aur live avg < backtest − 2 SE → false alarm ~2.4% |
+| Open trades mein "Trailing" | ❌ | Trailing stop v10 mein test par fail hua; system mein hai hi nahi |
+| Cron 3:45 PM IST | ➖ 4:15 PM | Yahoo ka final daily candle thoda baad aata hai |
+| `st.tabs` → `st.segmented_control` | ✅ kiya | Sach: tabs har click par saare chalte hain; ab sirf chuna hua view |
+| `load_holdings` par `@st.cache_data` | ❌ | 200-byte JSON padhna microseconds hai; cache se save ke baad purane units dikhne ka bug aata |
+| Dark theme | ➖ | Pasand ki baat — ab computer ki light/dark setting follow hoti hai, Streamlit menu se badal sakte ho |
+| ETF/SIP ko trading views mein milana | ❌ | Investment pehle se alag Mode hai — wahi saaf hai |
+
+**Khud pakde bugs:** journal live trades ko backtest se alag rules par close karta tha (half-booking + breakeven nahi
+lagta tha) — ab bilkul backtest jaisa. "Poora paisa ek nazar mein" table mein momentum stocks aate hi nahi the.
+
+**Roz apne aap chalana (3 tareeke):**
+1. **Telegram bot:** Telegram mein `@BotFather` → `/newbot` → token. Apne bot ko "hi" bhejo, phir browser mein
+   `https://api.telegram.org/bot<TOKEN>/getUpdates` → `"chat":{"id":...}` = chat id. Project folder mein `.env` banao
+   (`.env.example` copy karke) aur dono bharo. `.env` git mein nahi jaata.
+   Test: `python scan.py --watchlist watchlist_105.txt --capital 10000 --no-charts --notify --dry-run` (sirf print).
+2. **Windows (PC on rehna chahiye), ek baar Command Prompt mein:**
+   `schtasks /create /tn ZoneTrader /sc weekly /d MON,TUE,WED,THU,FRI /st 16:15 /tr "cmd /c cd /d C:\Users\Aditya\Desktop\zone_trader && python scan.py --watchlist watchlist_105.txt --capital 10000 --no-charts --notify"`
+   Linux/Mac cron: `15 16 * * 1-5 cd ~/zone_trader && python scan.py --watchlist watchlist_105.txt --capital 10000 --no-charts --notify`
+3. **GitHub Actions (PC band ho tab bhi):** `.github/workflows/daily_scan.yml` — repo Settings → Secrets → Actions mein
+   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` daalo (optional variable `ZT_CAPITAL`). Secrets na hon to sirf print karta hai.
+   Journal Actions cache mein rehta hai (repo mein commit nahi). Private repo: ~2,000 free minute/mahina, ek scan ~5–10 min.
+
+**Digest mein:** market, momentum/zones paisa, aaj ke zone trades (entry/SL/target/qty/sector/jeet %), momentum list
+(rebalance din), journal ke khule signals (abhi kitne R), haal mein band hue, live vs backtest. Breakout nahi (v12 ❌).
+
 ## v12 (Dec 2026): multi-alpha portfolio, sector cap, aur ek galti ka sudhaar
 **Test kaise:** point-in-time universe (har din usi waqt ke top-500 liquid stocks, 1,269 stocks kabhi na kabhi), bonus/split
 fix ke saath, ₹1 lakh, roz ka mark-to-market (Sharpe/Sortino/girawat asli roz ke utaar-chadhav se), charges + DP har trade par.

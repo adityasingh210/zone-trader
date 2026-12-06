@@ -132,6 +132,7 @@ if go_btn:
                   progress=lambda f, t: bar.progress(min(1.0, f), t))
         st.session_state["res"] = res
         st.session_state["res_settings"] = settings_now
+        st.session_state["scan_seq"] = st.session_state.get("scan_seq", 0) + 1
     except Exception as e:
         st.error(f"Scan nahi ho paya: {e}")
     bar.empty()
@@ -166,10 +167,21 @@ dk = {d["ticker"]: d for d in decs}
 st.caption(f"Data as of {decs[0]['asof']:%d %b %Y %H:%M} · Nifty trend: {res.get('market_trend', '-')} · "
            f"{len(decs)} stocks scan hue · scan time {res['now']:%H:%M}")
 
-tabM, tabB, tab1, tab2, tab3, tab4, tab5 = st.tabs(["🚀 Momentum (monthly)", "📈 Breakout (aaj)", "✅ Zones plan",
-                                                    "🟡 Watchlist", "📊 Sab stocks", "📒 System ka record", "❓ Help"])
+# ---- top KPI bar
+jr = res.get("journal")
+k1, k2, k3, k4 = st.columns(4)
+k1.metric("Market", res.get("state", "-"))
+k2.metric("Aaj ke zone trades", len(pl["positions"]))
+tc, ms = res.get("total_capital", capital), res.get("mom_share", 0) or 0
+k3.metric("Paisa: momentum / zones", f"₹{tc * ms:,.0f} / ₹{tc * (1 - ms):,.0f}")
+k4.metric("Journal: khule signals", int(jr["status"].isin(["PENDING", "OPEN"]).sum()) if jr is not None and len(jr) else 0)
 
-with tabM:
+# ---- views: only the chosen one runs (st.tabs would run all of them on every click)
+V_PLAN, V_STOCK, V_REC, V_HELP = "✅ Aaj ka plan", "🔍 Stock deep-dive", "📒 Backtest & record", "❓ Help"
+view = st.segmented_control("View", [V_PLAN, V_STOCK, V_REC, V_HELP], default=V_PLAN, key="view",
+                            label_visibility="collapsed") or V_PLAN
+
+if view == V_PLAN:
     mo = res.get("momentum")
     rb = res.get("rebalance")
     st.subheader(f"Momentum portfolio — ₹{res.get('total_capital', 0) * res.get('mom_share', 0):,.0f}")
@@ -190,30 +202,30 @@ with tabM:
     else:
         st.write("Momentum band hai (slider 0%) ya koi stock 200-DMA ke upar nahi.")
 
-with tabB:
+if view == V_PLAN:
     bo = res.get("breakouts")
-    st.subheader("Aaj ke 52-week high breakouts")
-    st.caption("Kal market khulte hi kharido · SL = neeche likha price · Exit: jis din CLOSE 20-EMA ke neeche ho, agle din bech do. "
-               "Test: ~34% trades jeet-te hain lekin winners bade (+0.09 se +0.17R per trade average). Hold ~1–2 mahine.")
-    if bo is not None and len(bo):
+    with st.expander("📈 52-week breakouts (portfolio test mein ~0 — sirf dekhne ke liye)"):
+      st.caption("Har trade ka average +0.10/+0.17R dikhta hai, lekin 5–20 stock ke portfolio mein point-in-time test par "
+                 "random order se −14% se +11%/saal — median ~0 (README v12). Isliye plan mein nahi.")
+      if bo is not None and len(bo):
         b2 = bo.assign(Stock=bo["ticker"].str.replace(".NS", ""))[["Stock", "close", "stop_loss", "ema20", "volume_x", "shares", "amount"]]
         b2.columns = ["Stock", "Aaj close", "Stop-loss", "EMA20 (exit line)", "Volume x avg", "Shares", "₹"]
         st.dataframe(b2, hide_index=True, width="stretch")
-    else:
+      else:
         st.write("Aaj koi breakout nahi.")
 
 # ------------------------------------------------------------------ 1. action plan
-with tab1:
-    st.subheader(f"Aaj ka plan — ₹{pl['capital']:,.0f}")
+if view == V_PLAN:
+    st.subheader(f"Zones plan — ₹{pl['capital']:,.0f}")
     with st.expander("🧩 Poora paisa ek nazar mein (momentum + zones/breakout + cash, sector-wise)"):
         funds = res.get("funds", {})
         sec = lambda tk: ((funds.get(tk).metrics or {}).get("sector") if funds.get(tk) is not None else None) or "Unknown"
         rows = []
         mo_df = res.get("momentum")
-        if mo_df is not None and len(mo_df) and "₹" in mo_df:
-            for _, r in mo_df[mo_df["₹"] > 0].iterrows():
-                tk = str(r.get("Stock", "")); tk = tk if tk.endswith(".NS") else tk + ".NS"
-                rows.append({"Strategy": "Momentum", "Stock": tk.replace(".NS", ""), "₹": r["₹"], "Sector": sec(tk)})
+        if mo_df is not None and len(mo_df):
+            for _, r in mo_df[mo_df["shares"] > 0].iterrows():
+                tk = str(r["ticker"]); tk = tk if tk.endswith(".NS") else tk + ".NS"
+                rows.append({"Strategy": "Momentum", "Stock": tk.replace(".NS", ""), "₹": round(float(r["amount"])), "Sector": sec(tk)})
         for x in pl["positions"]:
             rows.append({"Strategy": "Zones/Breakout", "Stock": x["ticker"].replace(".NS", ""), "₹": x["amount"], "Sector": sec(x["ticker"])})
         total = res.get("total_capital", capital)
@@ -270,8 +282,8 @@ with tab1:
             st.caption(n)
 
 # ------------------------------------------------------------------ 2. watchlist
-with tab2:
-    st.subheader("In par nazar rakho (setup achha hai, price abhi door)")
+if view == V_PLAN:
+    st.subheader("🟡 In par nazar rakho (setup achha hai, price abhi door)")
     w = [d for d in decs if d["signal"] in ("WAIT FOR PRICE", "BUY LIMIT") and d["plan"]]
     if w:
         df = pd.DataFrame([{"Stock": d["ticker"].replace(".NS", ""), "Abhi price": round(d["price"], 2),
@@ -284,7 +296,7 @@ with tab2:
         st.write("Abhi koi nahi.")
 
 # ------------------------------------------------------------------ 3. all stocks
-with tab3:
+if view == V_STOCK:
     order = {k: i for i, k in enumerate(SIG_ICON)}
     rows = sorted(decs, key=lambda d: order.get(d["signal"], 99))
     df = pd.DataFrame([{"": SIG_ICON.get(d["signal"], ""), "Stock": d["ticker"].replace(".NS", ""), "Signal": d["signal"],
@@ -306,7 +318,7 @@ with tab3:
                              hide_index=True, width="stretch")
 
 # ------------------------------------------------------------------ 4. record
-with tab4:
+if view == V_REC:
     st.subheader("Backtest — in rules ne pichhle saalon mein kya kiya")
     for side, s in res["stats"].items():
         a, b, c, e = st.columns(4)
@@ -331,7 +343,7 @@ with tab4:
     if not t.empty:
         k = cfg.max_positions if capital >= 10000 else 1
         start = (pd.to_datetime(t["date"]).max() - pd.DateOffset(years=3)).strftime("%Y-%m-%d")
-        sk = (id(res), capital, risk, k, start)
+        sk = (st.session_state.get("scan_seq", 0), capital, risk, k, start)
         if st.session_state.get("sim_key") != sk:          # heavy: only recompute when inputs change
             st.session_state["sim"] = simulate_portfolio(t, capital, risk, k, cfg.cost_pct, cfg.dp_charge,
                                                          2 if cfg.partial_r else 1, start=start)
@@ -353,7 +365,7 @@ with tab4:
     if st.toggle("🧩 Multi-alpha portfolio test (zones + momentum + breakout, pichhle 3 saal)", key="ma_toggle"):
         from mtfscan.multi_alpha import combine, correlation, metrics, momentum_sleeve, trade_sleeve
         from mtfscan.strategies import breakout as bo_trades
-        if st.session_state.get("ma_key") != id(res):
+        if st.session_state.get("ma_key") != st.session_state.get("scan_seq", 0):
             with st.spinner("Teeno strategies ek saath chala raha hoon..."):
                 dl = {m.ticker: m.tfs["D"] for m in res["markets"] if not m.ticker.startswith("^")}
                 closes = pd.DataFrame({k: v["Close"] for k, v in dl.items()}).sort_index()
@@ -378,7 +390,7 @@ with tab4:
                     sl["50/50 combo"] = combo
                 st.session_state["ma"] = (pd.DataFrame(rows), correlation({k: v for k, v in sl.items() if k != "50/50 combo"}),
                                           pd.concat(sl, axis=1).ffill() / 1000)
-                st.session_state["ma_key"] = id(res)
+                st.session_state["ma_key"] = st.session_state.get("scan_seq", 0)
         tbl, corr, curves = st.session_state["ma"]
         st.dataframe(tbl, hide_index=True, width="stretch")
         st.line_chart(curves, height=280, y_label="₹1 lakh → (hazaar ₹)")
@@ -401,7 +413,7 @@ with tab4:
         st.write("Abhi koi record nahi — har scan ke signals yahan jud-te jayenge.")
 
 # ------------------------------------------------------------------ 5. help
-with tab5:
+if view == V_HELP:
     st.markdown("""
 **Roz ka tareeka (swing):**
 1. Market ke time ya 3:45 PM ke baad app kholo → **Scan karo**.

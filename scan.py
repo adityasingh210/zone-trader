@@ -4,6 +4,7 @@
   python scan.py --watchlist watchlist.txt --style profit            # ~29% wins, bigger winners
   python scan.py --watchlist watchlist.txt --mode intraday           # intraday (experimental)
   python scan.py --watchlist watchlist.txt --tune                    # weekly self-tuning
+  python scan.py --watchlist watchlist.txt --capital 10000 --notify   # + Telegram digest (--dry-run = sirf print)
 """
 import argparse
 import sys
@@ -40,10 +41,26 @@ def parse():
     p.add_argument("--journal-dir", default="journal")
     p.add_argument("--source", choices=["auto", "yahoo", "nse", "dhan"], default="auto")
     p.add_argument("--mom-share", type=float, default=0.5, help="fraction of capital in monthly momentum (0-1)")
+    p.add_argument("--notify", action="store_true", help="send the daily digest to Telegram (env TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)")
+    p.add_argument("--dry-run", action="store_true", help="with --notify: print the digest instead of sending")
     return p.parse_args()
 
 
+def load_dotenv(path=".env"):
+    """Tiny .env reader (KEY=VALUE lines) so Telegram/Dhan keys stay out of the code. Real env vars win."""
+    import os
+
+    p = Path(path)
+    if p.exists():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                if k.strip() and v.strip() and not os.environ.get(k.strip()):
+                    os.environ[k.strip()] = v.strip().strip('"').strip("'")
+
+
 def main():
+    load_dotenv()
     a = parse()
     try:
         res = run(a)
@@ -101,6 +118,10 @@ def main():
         print(f"\nBacktest {side}: {s['trades']} trades, win {s['win_rate']}%, avg {s['avg_r']:+.3f}R, "
               f"PF {s['profit_factor']}, max DD {s['max_drawdown_r']}R")
     print(f"\nOpen {out / 'report.html'}   (ya app: streamlit run app.py)")
+    if a.notify:
+        from mtfscan import notify
+
+        print("\nTelegram:", notify.send(notify.digest(res), dry_run=a.dry_run))
 
 
 if __name__ == "__main__":
