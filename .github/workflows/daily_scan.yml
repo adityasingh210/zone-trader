@@ -1,12 +1,18 @@
 # Daily scan + Telegram digest on GitHub's servers (your PC can stay off).
 # Needs repo secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (Settings -> Secrets and variables -> Actions).
-# Without them the job still scans but only prints the digest (safe).
+# Email secrets (EMAIL_USER, EMAIL_APP_PASSWORD, EMAIL_TO) are optional too. With neither channel set it only prints.
+# Capital: 'Run workflow' input, else repo variable CAPITAL (Settings -> Variables), else 50000.
 # Time: 10:45 UTC = 16:15 IST, Mon-Fri (after Yahoo has the final daily candle; GitHub may start a few minutes late).
 name: daily-scan
 on:
   schedule:
     - cron: "45 10 * * 1-5"
   workflow_dispatch:
+    inputs:
+      capital:
+        description: "Capital in Rs (blank = repo variable CAPITAL, else 50000)"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -35,10 +41,14 @@ jobs:
           EMAIL_USER: ${{ secrets.EMAIL_USER }}
           EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          CAPITAL: ${{ inputs.capital || vars.CAPITAL || '50000' }}
         run: |
           DRY=""
-          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then DRY="--dry-run"; echo "No Telegram secrets: printing only"; fi
-          python scan.py --watchlist watchlist_105.txt --capital ${{ vars.ZT_CAPITAL || 10000 }} --no-charts --notify $DRY
+          HAS_TG=$([ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ] && echo 1 || true)
+          HAS_MAIL=$([ -n "$EMAIL_USER" ] && [ -n "$EMAIL_APP_PASSWORD" ] && [ -n "$EMAIL_TO" ] && echo 1 || true)
+          if [ -z "$HAS_TG" ] && [ -z "$HAS_MAIL" ]; then DRY="--dry-run"; echo "No Telegram or Email secrets: printing only"; fi
+          echo "Capital: Rs ${CAPITAL:-50000}"
+          python scan.py --watchlist watchlist_105.txt --capital "${CAPITAL:-50000}" --no-charts --notify $DRY
       # backup copy of the journal for 90 days (the cache above can expire after 7 unused days)
       - uses: actions/upload-artifact@v4
         if: always()
