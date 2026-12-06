@@ -58,6 +58,11 @@ def record(df: pd.DataFrame, decisions, cfg) -> pd.DataFrame:
 
 def update(df: pd.DataFrame, markets: dict, cfg) -> pd.DataFrame:
     """Re-score PENDING/OPEN signals with the latest candles."""
+    df = df.copy()
+    for c in ("signal_time", "valid_until", "fill_time", "exit_time"):       # NaN-only columns -> datetime
+        df[c] = pd.to_datetime(df[c], errors="coerce")
+    for c in ("exit", "r"):
+        df[c] = pd.to_numeric(df[c], errors="coerce")
     for i, r in df[df["status"].isin(["PENDING", "OPEN"])].iterrows():
         m = markets.get(r["ticker"])
         if m is None:
@@ -80,7 +85,8 @@ def update(df: pd.DataFrame, markets: dict, cfg) -> pd.DataFrame:
         if cfg.intraday:
             same_day = np.nonzero(idx.normalize() == idx[f].normalize())[0]
             last = min(last, same_day[-1])
-        fill, exit_px, outcome, j = simulate(o, h, l, c, f, d, r["entry"], r["stop_loss"], r["target"], last)
+        fill, exit_px, outcome, j = simulate(o, h, l, c, f, d, r["entry"], r["stop_loss"], r["target"], last,
+                                             cfg.be_trigger_r, cfg.partial_r, cfg.partial_frac)   # same rules as backtest
         df.at[i, "fill_time"] = idx[f]
         day_done = not cfg.intraday or idx[-1].normalize() > idx[f].normalize() or idx[-1].time() >= pd.Timestamp("15:30").time()
         if outcome is None and (last < len(b) - 1 or (cfg.intraday and day_done)):
@@ -96,7 +102,33 @@ def update(df: pd.DataFrame, markets: dict, cfg) -> pd.DataFrame:
 
 
 def save(df, cfg, folder="journal"):
-    df.to_csv(path_for(cfg, folder), index=False)
+    from .data import atomic_write
+
+    atomic_write(path_for(cfg, folder), lambda tmp: df.to_csv(tmp, index=False))
+
+
+def drift(df: pd.DataFrame, backtest_avg_r: float, min_trades: int = 20) -> dict:
+    """Is the live record clearly worse than the backtest?  Not 'is it negative': resampling the real
+    AI-picked trades of 2023-26 (avg +0.23R), 15 trades come out negative ~19% of the time by pure luck
+    (false alarm 1 in 5). Warning only when live avg R is > 2 standard errors below the backtest average,
+    after 20+ closed trades: false alarm ~2.4%."""
+    done = df[df["status"].isin(["WIN", "LOSS", "TIME-EXIT"])]["r"].astype(float) if len(df) else pd.Series(dtype=float)
+    n = len(done)
+    out = {"closed": n, "live_win_pct": round((done > 0).mean() * 100, 1) if n else None,
+           "live_avg_r": round(done.mean(), 3) if n else None, "backtest_avg_r": backtest_avg_r, "warning": False,
+           "note": ""}
+    if n < min_trades:
+        out["note"] = f"Sirf {n} trades band hue — {min_trades}+ ke baad hi live vs backtest ka faisla."
+        return out
+    se = done.std(ddof=1) / np.sqrt(n)
+    out["se"] = round(se, 3)
+    if backtest_avg_r is not None and done.mean() < backtest_avg_r - 2 * se:
+        out["warning"] = True
+        out["note"] = (f"⚠️ Live avg {done.mean():+.2f}R backtest {backtest_avg_r:+.2f}R se 2 SE ({se:.2f}) se zyada neeche — "
+                       "naye trades rok ke dekho kya badla.")
+    else:
+        out["note"] = "Live result backtest ki normal range mein hai."
+    return out
 
 
 def summary_html(df: pd.DataFrame) -> str:

@@ -25,6 +25,26 @@ def normalize_ticker(t: str) -> str:
     return t + ".NS"                               # NSE by default; use .BO for BSE
 
 
+def atomic_write(path, write_fn, suffix=".tmp"):
+    """Write via a UNIQUE temp file in the same folder, then os.replace -> readers never see half a file,
+    and two threads writing at once can't clash on the same temp name."""
+    import tempfile
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=suffix)
+    os.close(fd)
+    try:
+        write_fn(tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 _SPLIT_RATIOS = (1.5, 2, 3, 4, 5, 10, 20)   # 1:2 bonus, 1:1 bonus or 1:2 split, 1:5 split, 1:10 ...
 
 
@@ -67,7 +87,10 @@ def apply_splits(df: pd.DataFrame, splits: pd.Series) -> pd.DataFrame:
         r = float(r)
         if r <= 0 or r == 1:
             continue
-        before = df.index < pd.Timestamp(d).tz_localize(None) if getattr(pd.Timestamp(d), "tz", None) else df.index < pd.Timestamp(d)
+        d = pd.Timestamp(d)
+        d = d.tz_convert("Asia/Kolkata").tz_localize(None) if d.tz is not None else d
+        idx = df.index.tz_convert("Asia/Kolkata").tz_localize(None) if df.index.tz is not None else df.index
+        before = idx < d.normalize()
         for k in ("Open", "High", "Low", "Close"):
             df.loc[before, k] /= r
         for k in ("Volume", "Delivery"):          # Delivery here = delivered QUANTITY (NSE DLV_QTY), not a %
@@ -175,9 +198,7 @@ def _cached(ticker, tag, max_age_s, loader, cache_dir="data_cache", refresh=Fals
     if p.exists() and not refresh and time.time() - p.stat().st_mtime < max_age_s:
         return load_csv(p, fix_splits=False)          # saved already adjusted
     df = loader()
-    tmp = p.with_suffix(".tmp")
-    df.rename_axis("Date").to_csv(tmp)
-    os.replace(tmp, p)                                 # atomic: a crash mid-write can't leave half a file
+    atomic_write(p, lambda tmp: df.rename_axis("Date").to_csv(tmp))
     return df
 
 

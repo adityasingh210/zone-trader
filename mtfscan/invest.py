@@ -36,7 +36,10 @@ def load_holdings():
 
 
 def save_holdings(units: dict):
-    HOLDINGS_FILE.write_text(json.dumps({k: float(units.get(k, 0)) for k in ETFS}, indent=1))
+    from .data import atomic_write
+
+    txt = json.dumps({k: float(units.get(k, 0)) for k in ETFS}, indent=1)
+    atomic_write(HOLDINGS_FILE, lambda tmp: Path(tmp).write_text(txt))
 
 
 def etf_prices(cfg, csv_dir=None, source="auto"):

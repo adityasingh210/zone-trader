@@ -103,9 +103,9 @@ def _load_master(cache_dir="data_cache"):
     else:
         text = _get(_MASTER).text
         p.parent.mkdir(exist_ok=True)
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, p)                 # atomic: other threads/processes never see half a file
+        from .data import atomic_write
+
+        atomic_write(p, lambda tmp: Path(tmp).write_text(text, encoding="utf-8"))
     m = pd.read_csv(io.StringIO(text), low_memory=False)
     m = m[(m["SEM_EXM_EXCH_ID"] == "NSE") & (m["SEM_SEGMENT"] == "E")]
     if "SEM_SERIES" in m:

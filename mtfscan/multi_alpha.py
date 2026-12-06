@@ -17,6 +17,11 @@ def trade_sleeve(trades: pd.DataFrame, closes: pd.DataFrame, capital: float, ris
     """Daily equity of a trade list (zones / breakout). Fills at `fill` on `date`, exits at `exit` on `exit_date`.
     sector_of / max_sector_pct: optional sector cap (share of equity per sector, at cost)."""
     t = trades.copy()
+    if "side" in t:                                     # this sleeve's math is long-only
+        t = t[t["side"] == "LONG"]
+    if "passes_rules" in t:
+        t = t[t["passes_rules"].astype(bool)]
+    t = t[pd.to_numeric(t["fill"], errors="coerce") > 0]
     t["date"], t["exit_date"] = pd.to_datetime(t["date"]), pd.to_datetime(t["exit_date"])
     days = closes.index
     if start is not None:
@@ -116,10 +121,11 @@ def metrics(eq: pd.Series) -> dict:
     cagr = (eq.iloc[-1] / eq.iloc[0]) ** (1 / yrs) - 1
     dd = (eq / eq.cummax() - 1).min()
     down = r[r < 0]
-    yearly = eq.groupby(eq.index.year).last() / eq.groupby(eq.index.year).first() - 1
+    ye = eq.groupby(eq.index.year).last()               # year-end to year-end (first year: from the start value)
+    yearly = ye / pd.concat([pd.Series([eq.iloc[0]], index=[ye.index[0] - 1]), ye.iloc[:-1]]).to_numpy() - 1
     return {"CAGR %": round(cagr * 100, 1),
             "Sharpe": round(float(r.mean() / r.std() * np.sqrt(252)), 2) if r.std() > 0 else 0.0,
-            "Sortino": round(float(r.mean() / down.std() * np.sqrt(252)), 2) if len(down) > 1 else 0.0,
+            "Sortino": round(float(r.mean() / down.std() * np.sqrt(252)), 2) if len(down) > 1 and down.std() > 0 else 0.0,
             "Max DD %": round(float(dd) * 100, 1),
             "Calmar": round(float(cagr / -dd), 2) if dd < 0 else None,
             "Worst year %": round(float(yearly.min()) * 100, 1)}
