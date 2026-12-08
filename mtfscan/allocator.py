@@ -32,6 +32,10 @@ def _position(d, capital, budget, cfg, risk_pct):
     return {
         "ticker": d["ticker"], "signal": d["signal"], "side": p["side"], "shares": q, "amount": round(amt),
         "pct": round(amt / capital * 100, 1), "entry": p["entry"], "stop_loss": p["stop_loss"], "target": p["target"],
+        # same management as the backtest: book part at partial_r, then stop on the rest -> entry
+        "t1": (round(p["entry"] + (1 if p["side"] == "LONG" else -1) * cfg.partial_r * abs(p["entry"] - p["stop_loss"]), 2)
+               if cfg.partial_r else None),
+        "t1_qty": int(q * cfg.partial_frac) if cfg.partial_r else 0,
         "rr": p["rr"], "probability": p["probability"], "max_loss": round(q * p["risk"] + cfg.dp_charge),
         "max_loss_pct": round((q * p["risk"] + cfg.dp_charge) / capital * 100, 1),
         "max_profit": round(q * abs(p["target"] - p["entry"]) - cfg.dp_charge),
