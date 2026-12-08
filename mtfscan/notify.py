@@ -19,6 +19,18 @@ def _e(x):
     return html.escape(str(x))
 
 
+def _hold(h) -> str:
+    """Typical holding time from the backtest: {'unit': 'day'|'min', 'median': n, ...} -> '~n din · '."""
+    try:
+        if isinstance(h, dict) and h.get("median") is not None:
+            return f"~{int(h['median'])} {'min' if h.get('unit') == 'min' else 'din'} hold · "
+        if isinstance(h, (int, float)):
+            return f"~{int(h)} din hold · "
+    except (TypeError, ValueError):
+        pass
+    return ""
+
+
 def digest(res, journal_df=None) -> str:
     cfg, pl = res["cfg"], res["plan"]
     now = res.get("now")
@@ -33,7 +45,7 @@ def digest(res, journal_df=None) -> str:
             t1 = (f" · T1 {x['t1']:,.2f} par {x['t1_qty']} becho, phir SL = entry" if x.get("t1") and x.get("t1_qty") else "")
             L.append(f"• <b>{_e(x['ticker'].replace('.NS', ''))}</b> {_e(x['signal'])} · entry {x['entry']:,.2f} · "
                      f"SL {x['stop_loss']:,.2f}{t1} · T {x['target']:,.2f} (baaki) · qty {x['shares']} (₹{x['amount']:,}) · "
-                     f"{'max ~' + str(int(x['hold'])) + ' din · ' if x.get('hold') else ''}{_e(x.get('sector') or 'Unknown')} · jeet ~{x['probability'] * 100 if x['probability'] <= 1 else x['probability']:.0f}%")
+                     f"{_hold(x.get('hold'))}{_e(x.get('sector') or 'Unknown')} · jeet ~{x['probability'] * 100 if x['probability'] <= 1 else x['probability']:.0f}%")
     else:
         L.append("• Koi nahi — cash mein raho." + (f" ({_e(pl['notes'][0])})" if pl.get("notes") else ""))
 
