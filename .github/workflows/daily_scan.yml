@@ -2,6 +2,7 @@
 # Needs repo secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (Settings -> Secrets and variables -> Actions).
 # Email secrets (EMAIL_USER, EMAIL_APP_PASSWORD, EMAIL_TO) are optional too. With neither channel set it only prints.
 # Capital: 'Run workflow' input, else repo variable CAPITAL (Settings -> Variables), else 50000.
+# Momentum share (0-1): repo variable MOM_SHARE, else 0.5. 0 = everything in zones.
 # Time: 13:33 UTC = 7:03 PM IST, Mon-Fri (Yahoo's India daily data is final well before this).
 # GitHub cron is always UTC and is NOT exact: runs can start late (once 13 hours late). Use "Run workflow" if needed.
 name: daily-scan
@@ -42,13 +43,14 @@ jobs:
           EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
           CAPITAL: ${{ inputs.capital || vars.CAPITAL || '50000' }}
+          MOM_SHARE: ${{ vars.MOM_SHARE || '0.5' }}
         run: |
           DRY=""
           HAS_TG=$([ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ] && echo 1 || true)
           HAS_MAIL=$([ -n "$EMAIL_USER" ] && [ -n "$EMAIL_APP_PASSWORD" ] && [ -n "$EMAIL_TO" ] && echo 1 || true)
           if [ -z "$HAS_TG" ] && [ -z "$HAS_MAIL" ]; then DRY="--dry-run"; echo "No Telegram or Email secrets: printing only"; fi
-          echo "Capital: Rs ${CAPITAL:-50000}"
-          python scan.py --watchlist watchlist_105.txt --capital "${CAPITAL:-50000}" --no-charts --notify $DRY
+          echo "Capital: Rs ${CAPITAL:-50000} · momentum share ${MOM_SHARE:-0.5}"
+          python scan.py --watchlist watchlist_105.txt --capital "${CAPITAL:-50000}" --mom-share "${MOM_SHARE:-0.5}" --no-charts --notify $DRY
       # backup copy of the journal for 90 days (the cache above can expire after 7 unused days)
       - uses: actions/upload-artifact@v4
         if: always()
