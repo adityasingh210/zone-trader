@@ -109,7 +109,14 @@ def main():
     if a.notify:
         from mtfscan import notify
 
-        for ch, st in notify.send_all(notify.digest(res), dry_run=a.dry_run).items():
+        try:
+            text = notify.digest(res)
+        except Exception as e:                     # a formatting bug must never cost you the day's alert
+            pl = res["plan"]
+            text = "Zone Trader — digest format error (" + type(e).__name__ + "), short version:\n" + "\n".join(
+                f"{x['ticker']} {x['signal']} entry {x['entry']} SL {x['stop_loss']} T {x['target']} qty {x['shares']}"
+                for x in pl["positions"]) + ("" if pl["positions"] else "Aaj koi zone trade nahi.")
+        for ch, st in notify.send_all(text, dry_run=a.dry_run).items():
             print(f"{ch}: {st}")
 
 
