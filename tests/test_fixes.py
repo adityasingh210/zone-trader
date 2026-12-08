@@ -239,3 +239,18 @@ def test_sleeve_non_numeric_size():
     t = pd.DataFrame([{"ticker": "A", "date": idx[2], "exit_date": idx[10], "fill": 100.6, "stop_loss": 95.0,
                        "exit": 103.0, "score": 1, "m": ""}])
     assert len(trade_sleeve(t, C, 100000, 1, 5, size_col="m").attrs["trades"]) == 1
+
+
+def test_digest_with_real_position_shape():
+    from mtfscan import notify
+    from mtfscan.config import make_settings, apply_style
+    cfg = apply_style(make_settings("swing", use_tuned=False), "highwin")
+    x = {"ticker": "SAIL.NS", "signal": "BUY LIMIT", "entry": 155.82, "stop_loss": 146.07, "target": 175.32,
+         "shares": 51, "amount": 7947, "sector": "Basic Materials", "probability": 0.62, "t1": 163.13, "t1_qty": 25,
+         "hold": {"unit": "day", "median": 14, "p75": 22}}
+    res = {"cfg": cfg, "plan": {"capital": 25000, "positions": [x], "notes": []}, "now": pd.Timestamp("2026-12-08 19:03"),
+           "markets": [], "stats": {}}
+    line = notify.digest(res).split("\n")[4]
+    assert "T1 163.13 par 25 becho" in line and "~14 din hold" in line
+    x["hold"] = None
+    assert "hold" not in notify.digest(res).split("\n")[4]
