@@ -72,7 +72,7 @@ lagta tha) — ab bilkul backtest jaisa. "Poora paisa ek nazar mein" table mein 
    Linux/Mac cron: `15 16 * * 1-5 cd ~/zone_trader && python scan.py --watchlist watchlist_105.txt --capital 10000 --no-charts --notify`
 3. **GitHub Actions (PC band ho tab bhi):** `.github/workflows/daily_scan.yml` — repo Settings → Secrets → Actions mein
    `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (aur/ya EMAIL_*) daalo. Capital: repo variable `CAPITAL` ya "Run workflow" input, default ₹50,000. Telegram aur Email dono na hon to sirf print karta hai.
-   Journal Actions cache mein rehta hai (repo mein commit nahi). Private repo: ~2,000 free minute/mahina, ek scan ~5–10 min.
+   Roz ~7 PM IST (13:33 UTC) — GitHub ka time pakka nahi, kabhi ghanton late. Journal Actions cache mein rehta hai (repo mein commit nahi); price data har run par naya aata hai. Private repo: ~2,000 free minute/mahina, ek scan ~5–10 min.
 
 **Digest mein:** market, momentum/zones paisa, aaj ke zone trades (entry/SL/target/qty/sector/jeet %), momentum list
 (rebalance din), journal ke khule signals (abhi kitne R), haal mein band hue, live vs backtest. Breakout nahi (v12 ❌).

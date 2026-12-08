@@ -228,12 +228,14 @@ if view == V_PLAN:
 if view == V_PLAN:
     orders = [{"Ticker": x["ticker"].replace(".NS", ""), "Strategy": "Zones", "Side": "BUY" if x["side"] == "LONG" else "SELL",
                "Order": "LIMIT" if "LIMIT" in x["signal"] else "MARKET/LIMIT now", "Entry": x["entry"],
-               "SL": x["stop_loss"], "Target": x["target"], "Qty": x["shares"], "Product": "Delivery/CNC"}
+               "SL": x["stop_loss"], "T1 (aadha becho, phir SL=entry)": x.get("t1") or "", "T1 qty": x.get("t1_qty") or "",
+               "Target (baaki)": x["target"], "Qty": x["shares"], "Product": "Delivery/CNC"}
               for x in pl["positions"]]
     mo_o = res.get("momentum")
     if mo_o is not None and len(mo_o):
         orders += [{"Ticker": str(r["ticker"]).replace(".NS", ""), "Strategy": "Momentum", "Side": "BUY",
-                    "Order": "LIMIT (rebalance din)", "Entry": round(float(r["price"]), 2), "SL": "", "Target": "",
+                    "Order": "LIMIT (rebalance din)", "Entry": round(float(r["price"]), 2), "SL": "",
+                    "T1 (aadha becho, phir SL=entry)": "", "T1 qty": "", "Target (baaki)": "",
                     "Qty": int(r["shares"]), "Product": "Delivery/CNC"} for _, r in mo_o[mo_o["shares"] > 0].iterrows()]
     if orders:
         st.download_button("📥 Aaj ke orders CSV download karo", pd.DataFrame(orders).to_csv(index=False).encode("utf-8"),
