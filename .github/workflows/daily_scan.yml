@@ -2,11 +2,12 @@
 # Needs repo secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (Settings -> Secrets and variables -> Actions).
 # Email secrets (EMAIL_USER, EMAIL_APP_PASSWORD, EMAIL_TO) are optional too. With neither channel set it only prints.
 # Capital: 'Run workflow' input, else repo variable CAPITAL (Settings -> Variables), else 50000.
-# Time: 10:45 UTC = 16:15 IST, Mon-Fri (after Yahoo has the final daily candle; GitHub may start a few minutes late).
+# Time: 13:33 UTC = 7:03 PM IST, Mon-Fri (Yahoo's India daily data is final well before this).
+# GitHub cron is always UTC and is NOT exact: runs can start late (once 13 hours late). Use "Run workflow" if needed.
 name: daily-scan
 on:
   schedule:
-    - cron: "45 10 * * 1-5"
+    - cron: "33 13 * * 1-5"
   workflow_dispatch:
     inputs:
       capital:
@@ -26,12 +27,11 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      # journal = live track record; kept between runs with the Actions cache (no commits to the repo)
+      # journal = live track record; kept between runs with the Actions cache (no commits to the repo).
+      # Price data is NOT cached: every run downloads fresh prices (no risk of yesterday's candles).
       - uses: actions/cache@v4
         with:
-          path: |
-            journal
-            data_cache
+          path: journal
           key: zt-state-${{ github.run_id }}
           restore-keys: zt-state-
       - name: Scan + digest
@@ -48,7 +48,7 @@ jobs:
           HAS_MAIL=$([ -n "$EMAIL_USER" ] && [ -n "$EMAIL_APP_PASSWORD" ] && [ -n "$EMAIL_TO" ] && echo 1 || true)
           if [ -z "$HAS_TG" ] && [ -z "$HAS_MAIL" ]; then DRY="--dry-run"; echo "No Telegram or Email secrets: printing only"; fi
           echo "Capital: Rs ${CAPITAL:-50000}"
-          python scan.py --watchlist watchlist_105.txt --capital "${CAPITAL:-50000}" --no-charts --notify $DRY --risk 2.0
+          python scan.py --watchlist watchlist_105.txt --capital "${CAPITAL:-50000}" --no-charts --notify $DRY
       # backup copy of the journal for 90 days (the cache above can expire after 7 unused days)
       - uses: actions/upload-artifact@v4
         if: always()
