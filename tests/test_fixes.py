@@ -254,3 +254,18 @@ def test_digest_with_real_position_shape():
     assert "T1 163.13 par 25 becho" in line and "~14 din hold" in line
     x["hold"] = None
     assert "hold" not in notify.digest(res).split("\n")[4]
+
+
+def test_plan_puts_near_setups_first():
+    from mtfscan.allocator import plan
+    from mtfscan.config import make_settings, apply_style
+    cfg = apply_style(make_settings("swing", use_tuned=False), "highwin")
+    cfg.capital, cfg.max_positions = 50000, 2
+
+    def dec(t, dist, p):
+        return {"ticker": t, "signal": "BUY LIMIT", "fund": None, "confidence": None, "live_price": None, "explain": "",
+                "plan": {"side": "LONG", "entry": 100.0, "stop_loss": 95.0, "target": 110.0, "risk": 5.0, "rr": 2.0,
+                         "expectancy_r": 0.2, "probability": 0.62, "p_ai": p, "dist_pct": dist, "hold": None,
+                         "reasons": [], "signal": "BUY LIMIT", "status": "NEAR", "entry_tf": "D", "pattern": "DBR"}}
+    out = plan([dec("FAR.NS", 6.0, 0.9), dec("NEAR1.NS", 1.0, 0.6), dec("NEAR2.NS", 2.0, 0.5)], cfg)
+    assert [x["ticker"] for x in out["positions"]] == ["NEAR1.NS", "NEAR2.NS"]
