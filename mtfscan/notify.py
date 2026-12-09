@@ -36,8 +36,10 @@ def digest(res, journal_df=None) -> str:
     now = res.get("now")
     total = res.get("total_capital", pl["capital"])
     ms = res.get("mom_share", 0) or 0
+    gs = res.get("gold_share", 0) or 0
     L = [f"<b>📊 Zone Trader — {now:%a %d %b %Y, %H:%M} IST</b>" if now is not None else "<b>📊 Zone Trader</b>",
-         f"Market: {_e(res.get('state', '?'))} · Capital ₹{total:,.0f} = momentum {ms:.0%} / zones {1 - ms:.0%}", ""]
+         f"Market: {_e(res.get('state', '?'))} · Capital ₹{total:,.0f} = momentum {ms:.0%} / zones {1 - ms - gs:.0%}"
+         + (f" / gold {gs:.0%}" if gs else ""), ""]
 
     L.append("<b>✅ Aaj ke zone trades</b>")
     if pl["positions"]:
@@ -59,6 +61,21 @@ def digest(res, journal_df=None) -> str:
             L.append(f"• {_e(str(r['ticker']).replace('.NS', ''))}: {int(r['shares'])} shares (₹{r['amount']:,.0f})")
         if len(buy) < min(len(mo), 10):
             L.append(f"• {min(len(mo), 10) - len(buy)} top stocks mein 1 share bhi nahi aata — momentum ke liye ₹50k+ chahiye.")
+
+    gd = res.get("gold")
+    if gd:
+        L += ["", f"<b>🥇 Gold ({gs:.0%} fixed)</b>"]
+        if gd.get("units") is not None:
+            L.append(f"• {_e(gd['ticker'])}: ~{gd['units']} units @ ₹{gd['price']:,.2f} = ₹{gd['units'] * gd['price']:,.0f} "
+                     f"(target ₹{gd['amount']:,}). Bas hold karo — roz kuch nahi karna.")
+        else:
+            L.append(f"• {_e(gd['ticker'])}: target ₹{gd['amount']:,} (aaj price nahi mila).")
+        now_ist = pd.Timestamp.now("Asia/Kolkata")
+        if now_ist.month == 1:
+            L.append(f"• 📅 <b>JANUARY REBALANCE</b>: total paisa dekho, phir momentum {ms:.0%} / zones {1 - ms - gs:.0%} / "
+                     f"gold {gs:.0%} par wapas laao (gold zyada ho toh kuch becho, kam ho toh khareedo).")
+        else:
+            L.append("• Agla gold/allocation rebalance: January (saal mein ek baar).")
 
     j = journal_df if journal_df is not None else res.get("journal")
     if j is not None and len(j):

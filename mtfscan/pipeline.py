@@ -20,7 +20,18 @@ from .tuner import tune
 DEFAULTS = dict(mode="swing", tickers=[], watchlist=None, capital=None, risk=None, min_rr=None, min_prob=None,
                 csv_dir=None, refresh=False, no_fundamentals=False, fundamentals_csv=None, no_index=False,
                 tune=False, ignore_tuned=False, journal_dir="journal", source="auto", style="highwin",
-                mom_share=0.5)
+                mom_share=0.5, gold_share=0.0)
+
+
+def gold_plan(dailies, amount, ticker="GOLDBEES"):
+    """Fixed gold sleeve (tested: 40/40/20 zones/momentum/GOLDBEES, yearly rebalance -> better Sharpe and Max DD
+    in 2016-22 and 2023-26). Returns units to hold at today's close, or None if GOLDBEES data is missing."""
+    import math
+    df = next((d for t, d in dailies.items() if t.replace(".NS", "") == ticker), None)
+    if df is None or not len(df):
+        return {"ticker": ticker, "amount": round(amount), "price": None, "units": None}
+    px = float(df["Close"].iloc[-1])
+    return {"ticker": ticker, "amount": round(amount), "price": px, "units": math.floor(amount / px)}
 
 
 def read_watchlist(path):
@@ -40,7 +51,10 @@ def run(opts=None, log=print, progress=None, **kw):
     if a.capital: cfg.capital = a.capital
     total_capital = cfg.capital
     mom_share = 0.0 if a.mode == "intraday" else float(a.mom_share or 0)
-    cfg.capital = total_capital * (1 - mom_share)            # zone/breakout part
+    gold_share = 0.0 if a.mode == "intraday" else float(getattr(a, "gold_share", 0) or 0)
+    if mom_share + gold_share > 1:
+        raise ValueError("momentum + gold share cannot exceed 100% of capital")
+    cfg.capital = total_capital * (1 - mom_share - gold_share)   # zone/breakout part
     if a.risk: cfg.risk_per_trade_pct = a.risk
     if a.min_rr: cfg.min_rr = a.min_rr
     if a.min_prob: cfg.min_probability = a.min_prob
@@ -117,7 +131,8 @@ def run(opts=None, log=print, progress=None, **kw):
                             for c, sl in zip(bo["close"], bo["stop_loss"])]
             bo["amount"] = (bo["shares"] * bo["close"]).round()
         res["breakouts"] = bo
-        res["total_capital"], res["mom_share"] = total_capital, mom_share
+        res["total_capital"], res["mom_share"], res["gold_share"] = total_capital, mom_share, gold_share
+        res["gold"] = gold_plan(dailies, total_capital * gold_share) if gold_share else None
 
     if a.tune:
         log("Tuning settings (walk-forward)...")
