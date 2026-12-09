@@ -48,7 +48,8 @@ with st.sidebar:
                          help="SL lagne par kitna loss chalega. 1% safe. Chhote capital par charges ki wajah se 3–5% chahiye ho sakta hai.")
         style = st.radio("Style", ["10 mein ~6 jeet (High-win + AI)", "Max profit (10 mein ~3 jeet, bade winners)"],
                          help="500 NSE stocks, unseen 2023–26: High-win + AI ~65% trades profit, avg +0.19R. Max profit ~29%, avg +0.21R.")
-        mom_share = st.slider("Momentum (monthly) mein kitna % capital", 0, 100, 50, 10) / 100
+        mom_share = st.slider("Momentum (monthly) mein kitna % capital", 0, 100, 40, 10) / 100
+        gold_share = st.slider("GOLDBEES mein kitna % (fixed, January rebalance)", 0, 50, 20, 5) / 100
         mode = st.radio("Trading type", ["Swing / Delivery", "Intraday (asli data par LOSS — sirf dekhne ke liye)"])
         wl_default = (HERE / "watchlist.txt").read_text() if (HERE / "watchlist.txt").exists() else "RELIANCE\nTCS"
         with st.expander("Watchlist (stocks)"):
@@ -123,7 +124,7 @@ Asli data test (2012–26, charges sahit): **~16% saal**, sabse badi girawat **~
     st.stop()
 
 # ================================================================== TRADING MODE
-settings_now = (capital, risk, style, mom_share, mode, source, use_fund, csv_dir, wl)
+settings_now = (capital, risk, style, mom_share, gold_share, mode, source, use_fund, csv_dir, wl)
 if go_btn:
     symbols = [s.split("#")[0].strip() for s in wl.splitlines() if s.split("#")[0].strip()]
     bar = st.progress(0.0, "Shuru...")
@@ -131,7 +132,7 @@ if go_btn:
     try:
         res = run(tickers=symbols, capital=capital, risk=risk, style="highwin" if style.startswith("10") else "profit",
                   mode="intraday" if mode.startswith("Intraday") else "swing", source=source,
-                  no_fundamentals=not use_fund, csv_dir=csv_dir or None, log=logs.append, mom_share=mom_share,
+                  no_fundamentals=not use_fund, csv_dir=csv_dir or None, log=logs.append, mom_share=mom_share, gold_share=gold_share,
                   progress=lambda f, t: bar.progress(min(1.0, f), t))
         st.session_state["res"] = res
         st.session_state["res_settings"] = settings_now
@@ -175,8 +176,11 @@ jr = res.get("journal")
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Market", res.get("state", "-"))
 k2.metric("Aaj ke zone trades", len(pl["positions"]))
-tc, ms = res.get("total_capital", capital), res.get("mom_share", 0) or 0
-k3.metric("Paisa: momentum / zones", f"₹{tc * ms:,.0f} / ₹{tc * (1 - ms):,.0f}")
+tc, ms, gs = res.get("total_capital", capital), res.get("mom_share", 0) or 0, res.get("gold_share", 0) or 0
+k3.metric("Paisa: momentum / zones / gold", f"₹{tc * ms:,.0f} / ₹{tc * (1 - ms - gs):,.0f} / ₹{tc * gs:,.0f}")
+if res.get("gold") and res["gold"].get("units") is not None:
+    st.info(f"🥇 GOLDBEES: ~{res['gold']['units']} units @ ₹{res['gold']['price']:,.2f} (target ₹{res['gold']['amount']:,}). "
+            "Hold karo; har saal January mein momentum / zones / gold ko wapas set % par laao.")
 k4.metric("Journal: khule signals", int(jr["status"].isin(["PENDING", "OPEN"]).sum()) if jr is not None and len(jr) else 0)
 from mtfscan.journal import drift as _drift  # noqa: E402
 

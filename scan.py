@@ -42,6 +42,7 @@ def parse():
     p.add_argument("--journal-dir", default="journal")
     p.add_argument("--source", choices=["auto", "yahoo", "nse", "dhan"], default="auto")
     p.add_argument("--mom-share", type=float, default=0.5, help="fraction of capital in monthly momentum (0-1)")
+    p.add_argument("--gold-share", type=float, default=0.0, help="fraction of capital held in GOLDBEES (0-1), rebalanced every January")
     p.add_argument("--notify", action="store_true", help="send the daily digest to Telegram (env TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)")
     p.add_argument("--dry-run", action="store_true", help="with --notify: print the digest instead of sending")
     return p.parse_args()
