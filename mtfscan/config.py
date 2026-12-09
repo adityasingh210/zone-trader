@@ -42,7 +42,8 @@ class Settings:
     max_alloc_pct: float = 20.0         # max capital in a single stock (%)
     cost_pct: float = 0.25              # round-trip % costs (STT, exchange, stamp, GST), % of trade value
     dp_charge: float = 14.75            # fixed ₹ per stock per sell day (Dhan: 12.5 + GST). Kills tiny trades!
-    max_positions: int = 3              # allocator: at most this many stocks at once
+    max_positions: int = 5              # allocator: at most this many stocks at once (portfolio backtests used 5)
+    near_entry_pct: float = 2.5         # setups within this % of entry are planned first (they actually fill)
 
     # ---------------- Candle classification ----------------
     atr_period: int = 14

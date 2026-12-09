@@ -43,7 +43,8 @@ def digest(res, journal_df=None) -> str:
     if pl["positions"]:
         for x in pl["positions"]:
             t1 = (f" · T1 {x['t1']:,.2f} par {x['t1_qty']} becho, phir SL = entry" if x.get("t1") and x.get("t1_qty") else "")
-            L.append(f"• <b>{_e(x['ticker'].replace('.NS', ''))}</b> {_e(x['signal'])} · entry {x['entry']:,.2f} · "
+            dist = f" (abhi {x['dist_pct']:.1f}% door)" if x.get("dist_pct") is not None else ""
+            L.append(f"• <b>{_e(x['ticker'].replace('.NS', ''))}</b> {_e(x['signal'])} · entry {x['entry']:,.2f}{dist} · "
                      f"SL {x['stop_loss']:,.2f}{t1} · T {x['target']:,.2f} (baaki) · qty {x['shares']} (₹{x['amount']:,}) · "
                      f"{_hold(x.get('hold'))}{_e(x.get('sector') or 'Unknown')} · jeet ~{x['probability'] * 100 if x['probability'] <= 1 else x['probability']:.0f}%")
     else:

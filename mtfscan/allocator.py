@@ -40,7 +40,7 @@ def _position(d, capital, budget, cfg, risk_pct):
         "max_loss_pct": round((q * p["risk"] + cfg.dp_charge) / capital * 100, 1),
         "max_profit": round(q * abs(p["target"] - p["entry"]) - cfg.dp_charge),
         "expected_rs": round(exp, 1), "hold": p.get("hold"), "reasons": p["reasons"], "explain": d["explain"],
-        "size_mult": p.get("size_mult", 1.0), "sector": _sector(d), "fund": d.get("fund"), "confidence": d.get("confidence"), "live_price": d.get("live_price"),
+        "dist_pct": p.get("dist_pct"), "size_mult": p.get("size_mult", 1.0), "sector": _sector(d), "fund": d.get("fund"), "confidence": d.get("confidence"), "live_price": d.get("live_price"),
     }
 
 
@@ -77,8 +77,11 @@ def plan(decisions, cfg, capital=None):
     capital = capital or cfg.capital
     cands = [d for d in decisions if d["signal"] in ACTIONABLE and d["plan"] is not None
              and (d["plan"].get("expectancy_r") or 0) > 0]
-    key = (lambda d: d["plan"].get("p_ai") or 0) if cfg.use_ai_gate else (lambda d: d["plan"]["expectancy_r"])
-    cands.sort(key=key, reverse=True)
+    score = (lambda d: d["plan"].get("p_ai") or 0) if cfg.use_ai_gate else (lambda d: d["plan"]["expectancy_r"])
+    near = getattr(cfg, "near_entry_pct", 0.0)
+    # setups close to entry first (a limit order far away rarely fills; backtest: no edge difference
+    # between zones touched soon or late), then by AI score / expectancy
+    cands.sort(key=lambda d: (0 if near and (d["plan"].get("dist_pct") or 0) <= near else 1, -score(d)))
     positions = _best(cands, capital, cfg, cfg.risk_per_trade_pct)
     notes = []
     alt = None
