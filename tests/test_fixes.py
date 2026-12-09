@@ -269,3 +269,18 @@ def test_plan_puts_near_setups_first():
                          "reasons": [], "signal": "BUY LIMIT", "status": "NEAR", "entry_tf": "D", "pattern": "DBR"}}
     out = plan([dec("FAR.NS", 6.0, 0.9), dec("NEAR1.NS", 1.0, 0.6), dec("NEAR2.NS", 2.0, 0.5)], cfg)
     assert [x["ticker"] for x in out["positions"]] == ["NEAR1.NS", "NEAR2.NS"]
+
+
+def test_gold_sleeve_split_and_digest():
+    import pandas as pd
+    from mtfscan import notify
+    from mtfscan.pipeline import gold_plan
+    idx = pd.date_range("2026-01-01", periods=5, freq="D")
+    g = gold_plan({"GOLDBEES.NS": pd.DataFrame({"Close": [110.0, 111, 112, 113, 112.5]}, index=idx)}, 10000)
+    assert g["units"] == 88 and g["amount"] == 10000
+    assert gold_plan({}, 10000)["units"] is None
+    res = {"cfg": None, "plan": {"capital": 20000, "positions": [], "notes": []}, "total_capital": 50000,
+           "mom_share": 0.4, "gold_share": 0.2, "gold": g, "state": "CLOSED"}
+    txt = notify.digest(res)
+    assert "momentum 40% / zones 40% / gold 20%" in txt
+    assert "GOLDBEES: ~88 units" in txt and "January" in txt
