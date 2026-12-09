@@ -284,3 +284,33 @@ def test_gold_sleeve_split_and_digest():
     txt = notify.digest(res)
     assert "momentum 40% / zones 40% / gold 20%" in txt
     assert "GOLDBEES: ~88 units" in txt and "January" in txt
+
+
+def _dec(t, dist, p):
+    return {"ticker": t, "signal": "BUY LIMIT", "fund": None, "confidence": None, "live_price": None, "explain": "",
+            "plan": {"side": "LONG", "entry": 100.0, "stop_loss": 95.0, "target": 110.0, "risk": 5.0, "rr": 2.0,
+                     "expectancy_r": 0.2, "probability": 0.62, "p_ai": p, "dist_pct": dist, "hold": None,
+                     "reasons": [], "signal": "BUY LIMIT", "status": "NEAR", "entry_tf": "D", "pattern": "DBR"}}
+
+
+def test_plan_skips_open_tickers_and_unknown_distance_is_far():
+    from mtfscan.allocator import plan
+    from mtfscan.config import make_settings, apply_style
+    cfg = apply_style(make_settings("swing", use_tuned=False), "highwin")
+    cfg.capital, cfg.max_positions = 50000, 2
+    out = plan([_dec("HELD.NS", 0.5, 0.9), _dec("NODIST.NS", None, 0.8), _dec("NEAR.NS", 2.0, 0.5),
+                _dec("FAR.NS", 6.0, 0.6)], cfg, skip=["HELD.NS"])
+    assert [x["ticker"] for x in out["positions"]] == ["NEAR.NS", "NODIST.NS"]   # None sorts with the far ones
+
+
+def test_gold_plan_bad_price():
+    import numpy as np
+    import pandas as pd
+    from mtfscan.pipeline import gold_plan
+    idx = pd.date_range("2026-01-01", periods=3, freq="D")
+    for last in (0.0, -5.0, np.nan):
+        g = gold_plan({"GOLDBEES.NS": pd.DataFrame({"Close": [110.0, 111.0, last]}, index=idx)}, 10000)
+        if last != last:                                   # NaN last row -> previous valid close is used
+            assert g["price"] == 111.0 and g["units"] == 90
+        else:
+            assert g["units"] is None and g["price"] is None
