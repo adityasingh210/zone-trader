@@ -30,7 +30,10 @@ def gold_plan(dailies, amount, ticker="GOLDBEES"):
     df = next((d for t, d in dailies.items() if t.replace(".NS", "") == ticker), None)
     if df is None or not len(df):
         return {"ticker": ticker, "amount": round(amount), "price": None, "units": None}
-    px = float(df["Close"].iloc[-1])
+    px = pd.to_numeric(df["Close"], errors="coerce").dropna()
+    px = float(px.iloc[-1]) if len(px) else float("nan")
+    if not math.isfinite(px) or px <= 0:                 # bad/missing last price -> no unit count
+        return {"ticker": ticker, "amount": round(amount), "price": None, "units": None}
     return {"ticker": ticker, "amount": round(amount), "price": px, "units": math.floor(amount / px)}
 
 
@@ -189,11 +192,12 @@ def run(opts=None, log=print, progress=None, **kw):
 
     # 5) decisions + plan
     res["decisions"] = [decide(m, evaluate_live(m, model, trades), funds.get(m.ticker)) for m in markets]
-    res["plan"] = make_plan(res["decisions"], cfg)
-
-    # 6) journal
+    # 6) journal first (to know what is already bought), then the plan
     j = journal.load(cfg, a.journal_dir)
     j = journal.update(j, {m.ticker: m for m in markets}, cfg)
+    held = sorted(set(j.loc[j["status"] == "OPEN", "ticker"])) if len(j) and "status" in j else []
+    res["plan"] = make_plan(res["decisions"], cfg, skip=held)
+    res["plan"]["held"] = [t.replace(".NS", "") for t in held]
     j = journal.record(j, res["decisions"], cfg)
     journal.save(j, cfg, a.journal_dir)
     res["journal"] = j

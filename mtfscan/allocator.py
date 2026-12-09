@@ -73,15 +73,23 @@ def _best(cands, capital, cfg, risk_pct):
     return best
 
 
-def plan(decisions, cfg, capital=None):
+def _dist(d):
+    """% from entry; unknown distance counts as far (999), never as near."""
+    v = d["plan"].get("dist_pct")
+    return 999.0 if v is None or v != v else float(v)
+
+
+def plan(decisions, cfg, capital=None, skip=()):
+    """skip: tickers already held (journal OPEN) - never recommended again while the trade is running."""
     capital = capital or cfg.capital
+    held = {str(t).replace(".NS", "") for t in skip}
     cands = [d for d in decisions if d["signal"] in ACTIONABLE and d["plan"] is not None
-             and (d["plan"].get("expectancy_r") or 0) > 0]
+             and (d["plan"].get("expectancy_r") or 0) > 0 and str(d["ticker"]).replace(".NS", "") not in held]
     score = (lambda d: d["plan"].get("p_ai") or 0) if cfg.use_ai_gate else (lambda d: d["plan"]["expectancy_r"])
     near = getattr(cfg, "near_entry_pct", 0.0)
     # setups close to entry first (a limit order far away rarely fills; backtest: no edge difference
     # between zones touched soon or late), then by AI score / expectancy
-    cands.sort(key=lambda d: (0 if near and (d["plan"].get("dist_pct") or 0) <= near else 1, -score(d)))
+    cands.sort(key=lambda d: (0 if near and _dist(d) <= near else 1, -score(d)))
     positions = _best(cands, capital, cfg, cfg.risk_per_trade_pct)
     notes = []
     alt = None

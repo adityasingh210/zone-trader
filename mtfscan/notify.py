@@ -51,6 +51,8 @@ def digest(res, journal_df=None) -> str:
                      f"{_hold(x.get('hold'))}{_e(x.get('sector') or 'Unknown')} · jeet ~{x['probability'] * 100 if x['probability'] <= 1 else x['probability']:.0f}%")
     else:
         L.append("• Koi nahi — cash mein raho." + (f" ({_e(pl['notes'][0])})" if pl.get("notes") else ""))
+    if pl.get("held"):
+        L.append(f"• Pehle se khule (dobara recommend nahi): {_e(', '.join(pl['held']))}")
 
     mo, rb = res.get("momentum"), res.get("rebalance")
     if mo is not None and len(mo):
