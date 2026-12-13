@@ -41,6 +41,27 @@ def digest(res, journal_df=None) -> str:
          f"Market: {_e(res.get('state', '?'))} · Capital ₹{total:,.0f} = momentum {ms:.0%} / zones {1 - ms - gs:.0%}"
          + (f" / gold {gs:.0%}" if gs else ""), ""]
 
+    od = res.get("order_diff")
+    if od is not None:
+        L.append("<b>🧾 Dhan mein aaj sirf ye karo</b> (pichhle message se farak)")
+        names = {"entry": "entry", "stop_loss": "SL", "target": "T", "shares": "qty"}
+        for d in od:
+            t, n = _e(d["ticker"]), d["now"]
+            if d["action"] == "NEW":
+                t1 = f" · T1 {n['t1']:,.2f} ({n['t1_qty']})" if n.get("t1") else ""
+                L.append(f"➕ <b>{t}</b> naya order: BUY {n['shares']} @ {n['entry']:,.2f} · SL {n['stop_loss']:,.2f}{t1} · T {n['target']:,.2f}")
+            elif d["action"] == "MODIFY":
+                ch = ", ".join(f"{names[k]} {o:,.2f} → {v:,.2f}" if k != "shares" else f"qty {o} → {v}"
+                               for k, o, v in d["changes"])
+                L.append(f"✏️ <b>{t}</b> order badlo: {ch}")
+            elif d["action"] == "CANCEL":
+                L.append(f"❌ <b>{t}</b> order cancel karo (aaj list mein nahi; agar already bhar gaya ho toh SL/target rehne do)")
+            else:
+                L.append(f"✅ {t}: kuch mat karo (same)")
+        if not od:
+            L.append("• Kuch nahi badla, koi order nahi.")
+        L.append("")
+
     L.append("<b>✅ Aaj ke zone trades</b>")
     if pl["positions"]:
         for x in pl["positions"]:

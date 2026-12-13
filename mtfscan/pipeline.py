@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from . import journal
+from . import journal, orders
 from .allocator import plan as make_plan
 from .backtest import backtest_market, summarize
 from .config import apply_style, make_settings
@@ -198,6 +198,9 @@ def run(opts=None, log=print, progress=None, **kw):
     held = sorted(set(j.loc[j["status"] == "OPEN", "ticker"])) if len(j) and "status" in j else []
     res["plan"] = make_plan(res["decisions"], cfg, skip=held)
     res["plan"]["held"] = [t.replace(".NS", "") for t in held]
+    if a.mode != "intraday":                         # broker to-do list vs the last message
+        res["order_diff"] = orders.diff(orders.load_last(a.journal_dir), res["plan"]["positions"], held)
+        orders.save_last(a.journal_dir, res["plan"]["positions"])
     j = journal.record(j, res["decisions"], cfg)
     journal.save(j, cfg, a.journal_dir)
     res["journal"] = j
