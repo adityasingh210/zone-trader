@@ -314,3 +314,28 @@ def test_gold_plan_bad_price():
             assert g["price"] == 111.0 and g["units"] == 90
         else:
             assert g["units"] is None and g["price"] is None
+
+
+def test_order_diff_and_state(tmp_path):
+    from mtfscan import orders
+
+    def pos(t, e, sl=90.0, tg=120.0, q=10):
+        return {"ticker": t + ".NS", "entry": e, "stop_loss": sl, "target": tg, "shares": q, "t1": None, "t1_qty": None}
+    assert orders.load_last(str(tmp_path)) is None
+    orders.save_last(str(tmp_path), [pos("A", 100), pos("B", 200), pos("C", 300), pos("D", 50)])
+    prev = orders.load_last(str(tmp_path))
+    d = orders.diff(prev, [pos("A", 100.05), pos("B", 205), pos("E", 10)], held=["D.NS"])
+    got = {x["ticker"]: x["action"] for x in d}
+    assert got == {"A": "SAME", "B": "MODIFY", "E": "NEW", "C": "CANCEL"}     # D bought -> not cancel
+    assert [x["action"] for x in d] == ["NEW", "MODIFY", "CANCEL", "SAME"]
+    assert ("entry", 200.0, 205.0) in [x for x in d if x["ticker"] == "B"][0]["changes"]
+
+
+def test_digest_shows_todo():
+    from mtfscan import notify
+    from mtfscan.orders import diff
+    p = {"ticker": "SAIL.NS", "entry": 155.8, "stop_loss": 146.1, "target": 175.3, "shares": 51, "t1": 163.1, "t1_qty": 25}
+    res = {"cfg": None, "plan": {"capital": 40000, "positions": [], "notes": []}, "total_capital": 100000,
+           "mom_share": 0.4, "gold_share": 0.2, "state": "CLOSED", "order_diff": diff([], [p])}
+    txt = notify.digest(res)
+    assert "Dhan mein aaj sirf ye karo" in txt and "➕ <b>SAIL</b> naya order: BUY 51 @ 155.80" in txt
