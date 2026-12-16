@@ -30,6 +30,15 @@ def _hold_estimate(trades: pd.DataFrame, ticker, side, tf, intraday):
     return None
 
 
+def first_touch(base: pd.DataFrame, z):
+    """First entry-TF bar after the zone became visible that reached its entry line (same rule as the backtest).
+    z.touch_dates is on the zone's own TF: a weekly touch is stamped with Friday, so on Mon-Thu it looks like
+    it has not happened yet and an already-tested zone would pass as fresh."""
+    after = base.iloc[base.index.searchsorted(z.known, side="right"):]
+    hit = after["Low"] <= z.proximal if z.direction == 1 else after["High"] >= z.proximal
+    return hit.index[hit.to_numpy().argmax()] if hit.any() else None
+
+
 def evaluate_live(mkt: Market, model, trades: pd.DataFrame) -> list:
     cfg = mkt.cfg
     t = mkt.next_day
@@ -43,10 +52,13 @@ def evaluate_live(mkt: Market, model, trades: pd.DataFrame) -> list:
     for tf in cfg.entry_timeframes:
         for z in mkt.zones_at(t, tfs=(tf,)):
             tb = z.touches_before(t)
+            first = first_touch(mkt.base, z)
             if tb == 1 and z.touch_dates[0] == today:
                 t_eval = today               # first touch is today = same moment the backtest "fills"
-            elif tb > 0 and cfg.only_fresh_zones:
+            elif cfg.only_fresh_zones and (tb > 0 or (first is not None and first < today)):
                 continue
+            elif first == today:
+                t_eval = today               # weekly zone first touched today
             else:
                 t_eval = t
             s = mkt.setup(z, t_eval)
