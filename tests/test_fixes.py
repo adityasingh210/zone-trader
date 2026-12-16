@@ -339,3 +339,28 @@ def test_digest_shows_todo():
            "mom_share": 0.4, "gold_share": 0.2, "state": "CLOSED", "order_diff": diff([], [p])}
     txt = notify.digest(res)
     assert "Dhan mein aaj sirf ye karo" in txt and "➕ <b>SAIL</b> naya order: BUY 51 @ 155.80" in txt
+
+
+def test_weekly_zone_touched_earlier_this_week_is_not_fresh():
+    """Weekly touch_dates carry Friday's label, so mid-week the daily bars must decide freshness."""
+    from types import SimpleNamespace
+
+    from mtfscan.config import Settings
+    from mtfscan.decision import evaluate_live
+    from mtfscan.zones import Zone
+
+    days = pd.to_datetime(["2026-12-07", "2026-12-08", "2026-12-09"])      # Mon-Wed
+    base = pd.DataFrame({"Open": 110.0, "High": 112.0, "Low": [99.0, 108.0, 108.0], "Close": 110.0,
+                         "Volume": 1000}, index=days)
+    old = pd.Timestamp("2026-11-06")
+    zone = Zone("demand", "W", "DBR", 100.0, 95.0, old, old, pd.Timestamp("2026-12-04"), 1, 2.0, 3.0, 0.5,
+                touch_dates=[pd.Timestamp("2026-12-11")])
+    asked = []
+    mkt = SimpleNamespace(cfg=Settings(), next_day=days[-1] + pd.Timedelta(days=1), base=base,
+                          zones_at=lambda t, tfs=None, kind=None: [zone] if tfs == ("W",) else [],
+                          setup=lambda z, t: asked.append(t))
+    evaluate_live(mkt, None, pd.DataFrame())
+    assert asked == []                                  # Monday already tested it
+    base.loc[days[0], "Low"] = 108.0
+    evaluate_live(mkt, None, pd.DataFrame())
+    assert len(asked) == 1                              # untouched zone is still offered
